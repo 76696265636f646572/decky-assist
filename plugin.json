@@ -1,0 +1,11 @@
+{
+  "name": "Decky Assist",
+  "author": "decky-assist contributors",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["ai", "assistant", "gaming"],
+    "description": "AI game assistant using OpenAI-compatible providers with optional screenshot context.",
+    "image": ""
+  }
+}

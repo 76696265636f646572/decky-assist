@@ -1,0 +1,39 @@
+export type SpoilerMode = "hint" | "balanced" | "direct";
+
+export interface PluginSettings {
+  base_url: string;
+  api_key: string;
+  model: string;
+  screenshot_default: boolean;
+  spoiler_mode: SpoilerMode;
+  verify_ssl: boolean;
+}
+
+export interface GameContext {
+  app_id: number | null;
+  title: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  usedScreenshot?: boolean;
+}
+
+export interface AskAssistantResult {
+  answer: string;
+  used_screenshot: boolean;
+  model: string;
+  game_context: GameContext & { has_screenshot?: boolean };
+}
+
+export interface ScreenshotResult {
+  success: boolean;
+  image_base64: string | null;
+  error: string | null;
+}
+
+export interface ModelsResult {
+  models: string[];
+}
