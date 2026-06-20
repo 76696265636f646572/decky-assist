@@ -1,6 +1,6 @@
 import { TextField } from "@decky/ui";
 import { toaster } from "@decky/api";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { FaCamera, FaImage, FaPaperPlane } from "react-icons/fa";
 import { askAssistant, getSettings } from "../api";
 import { useGameContext } from "../hooks/useGameContext";
@@ -105,6 +105,24 @@ const typingDots: CSSProperties = {
   verticalAlign: "middle",
 };
 
+function formatExpiryMinutes(minutes: number): string {
+  if (minutes <= 0) {
+    return "Never";
+  }
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return hours === 1 ? "1 hour" : `${hours} hours`;
+  }
+  return `${minutes} minutes`;
+}
+
+function isChatExpired(lastActivityAt: number | null, expiryMinutes: number): boolean {
+  if (expiryMinutes <= 0 || lastActivityAt === null) {
+    return false;
+  }
+  return Date.now() - lastActivityAt >= expiryMinutes * 60_000;
+}
+
 interface ChatBubbleProps {
   message: ChatMessage;
 }
@@ -156,9 +174,33 @@ export function ChatTab() {
   const [busy, setBusy] = useState(false);
   const [screenshotEnabled, setScreenshotEnabled] = useState(false);
   const [screenshotOnFollowup, setScreenshotOnFollowup] = useState(false);
+  const [screenshotDefault, setScreenshotDefault] = useState(false);
   const [litellmTrackingEnabled, setLitellmTrackingEnabled] = useState(false);
+  const [chatExpiryMinutes, setChatExpiryMinutes] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef(crypto.randomUUID());
+  const lastActivityAtRef = useRef<number | null>(null);
+  const busyRef = useRef(false);
+
+  const clearExpiredChat = useCallback(
+    (notify: boolean, expiryMinutes = chatExpiryMinutes) => {
+      setMessages([]);
+      conversationIdRef.current = crypto.randomUUID();
+      lastActivityAtRef.current = null;
+      setIncludeScreenshot(screenshotEnabled && screenshotDefault);
+      if (notify && expiryMinutes > 0) {
+        toaster.toast({
+          title: "Chat cleared",
+          body: `No activity for ${formatExpiryMinutes(expiryMinutes)}.`,
+        });
+      }
+    },
+    [chatExpiryMinutes, screenshotDefault, screenshotEnabled]
+  );
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,9 +212,11 @@ export function ChatTab() {
         }
         const enabled = Boolean(settings.base_url.trim());
         setScreenshotEnabled(enabled);
+        setScreenshotDefault(settings.screenshot_default);
         setIncludeScreenshot(enabled && settings.screenshot_default);
         setScreenshotOnFollowup(settings.screenshot_on_followup);
         setLitellmTrackingEnabled(settings.litellm_conversation_tracking);
+        setChatExpiryMinutes(settings.chat_expiry_minutes);
       } catch {
         if (!cancelled) {
           setScreenshotEnabled(false);
@@ -184,6 +228,25 @@ export function ChatTab() {
       cancelled = true;
     };
   }, [settingsVersion]);
+
+  useEffect(() => {
+    if (chatExpiryMinutes <= 0 || messages.length === 0) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      if (busyRef.current) {
+        return;
+      }
+      if (isChatExpired(lastActivityAtRef.current, chatExpiryMinutes)) {
+        clearExpiredChat(true);
+      }
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [chatExpiryMinutes, messages.length, clearExpiredChat]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -214,7 +277,14 @@ export function ChatTab() {
       return;
     }
 
-    const priorHistory = messages.map(({ role, content }) => ({ role, content }));
+    const expired = isChatExpired(lastActivityAtRef.current, settings.chat_expiry_minutes);
+    if (expired) {
+      clearExpiredChat(false, settings.chat_expiry_minutes);
+    }
+
+    const priorHistory = expired
+      ? []
+      : messages.map(({ role, content }) => ({ role, content }));
     const sendScreenshot = includeScreenshot;
 
     const userMessage: ChatMessage = {
@@ -250,6 +320,7 @@ export function ChatTab() {
       ]);
       setQuestion("");
       setIncludeScreenshot(screenshotOnFollowup);
+      lastActivityAtRef.current = Date.now();
     } catch (error) {
       toaster.toast({
         title: "Ask failed",

@@ -9,4 +9,5 @@ DEFAULT_SETTINGS = {
     "spoiler_mode": "hint",
     "verify_ssl": True,
     "litellm_conversation_tracking": False,
+    "chat_expiry_minutes": 0,
 }

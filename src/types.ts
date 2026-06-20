@@ -9,6 +9,7 @@ export interface PluginSettings {
   spoiler_mode: SpoilerMode;
   verify_ssl: boolean;
   litellm_conversation_tracking: boolean;
+  chat_expiry_minutes: number;
 }
 
 export interface GameContext {

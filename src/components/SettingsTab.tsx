@@ -4,6 +4,7 @@ import {
   DropdownOption,
   PanelSection,
   PanelSectionRow,
+  SliderField,
   TextField,
   ToggleField,
 } from "@decky/ui";
@@ -24,6 +25,17 @@ const spoilerOptions: DropdownOption[] = [
   { data: "direct", label: "Direct answers" },
 ];
 
+function formatChatExpiryLabel(minutes: number): string {
+  if (minutes <= 0) {
+    return "Never";
+  }
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return hours === 1 ? "1 hour" : `${hours} hours`;
+  }
+  return `${minutes} minutes`;
+}
+
 const emptySettings: PluginSettings = {
   base_url: "",
   api_key: "",
@@ -33,6 +45,7 @@ const emptySettings: PluginSettings = {
   spoiler_mode: "hint",
   verify_ssl: true,
   litellm_conversation_tracking: false,
+  chat_expiry_minutes: 0,
 };
 
 interface SettingsTabProps {
@@ -262,6 +275,36 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             disabled={!screenshotEnabled}
             onChange={(checked) => update("screenshot_default", checked)}
           />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <div style={{ maxWidth: "280px", width: "100%" }}>
+            <div style={{ marginBottom: "2px" }}>Clear chat after inactivity</div>
+            <div
+              style={{
+                fontSize: "0.82em",
+                opacity: 0.75,
+                marginBottom: "10px",
+              }}
+            >
+              {formatChatExpiryLabel(settings.chat_expiry_minutes)}
+            </div>
+            <SliderField
+              layout="below"
+              label=""
+              description="Clear history after this long without messages in the current chat session."
+              value={settings.chat_expiry_minutes}
+              min={0}
+              max={240}
+              step={15}
+              showValue={false}
+              notchTicksVisible={false}
+              notchLabels={[
+                { notchIndex: 0, label: "Off", value: 0 },
+                { notchIndex: 16, label: "4h", value: 240 },
+              ]}
+              onChange={(value) => update("chat_expiry_minutes", value)}
+            />
+          </div>
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
