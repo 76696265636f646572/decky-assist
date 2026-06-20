@@ -5,6 +5,7 @@ DEFAULT_SETTINGS = {
     "api_key": "",
     "model": "",
     "screenshot_default": False,
+    "screenshot_on_followup": False,
     "spoiler_mode": "hint",
     "verify_ssl": True,
     "litellm_conversation_tracking": False,

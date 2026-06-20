@@ -155,6 +155,7 @@ export function ChatTab() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [screenshotEnabled, setScreenshotEnabled] = useState(false);
+  const [screenshotOnFollowup, setScreenshotOnFollowup] = useState(false);
   const [litellmTrackingEnabled, setLitellmTrackingEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef(crypto.randomUUID());
@@ -170,6 +171,7 @@ export function ChatTab() {
         const enabled = Boolean(settings.base_url.trim());
         setScreenshotEnabled(enabled);
         setIncludeScreenshot(enabled && settings.screenshot_default);
+        setScreenshotOnFollowup(settings.screenshot_on_followup);
         setLitellmTrackingEnabled(settings.litellm_conversation_tracking);
       } catch {
         if (!cancelled) {
@@ -213,12 +215,13 @@ export function ChatTab() {
     }
 
     const priorHistory = messages.map(({ role, content }) => ({ role, content }));
+    const sendScreenshot = includeScreenshot;
 
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: "user",
       content: question.trim(),
-      usedScreenshot: includeScreenshot,
+      usedScreenshot: sendScreenshot,
     };
 
     setMessages((current) => [...current, userMessage]);
@@ -227,7 +230,7 @@ export function ChatTab() {
     try {
       const result = await askAssistant(
         question.trim(),
-        includeScreenshot,
+        sendScreenshot,
         game,
         litellmTrackingEnabled ? conversationIdRef.current : null,
         priorHistory
@@ -246,6 +249,7 @@ export function ChatTab() {
         assistantMessage,
       ]);
       setQuestion("");
+      setIncludeScreenshot(screenshotOnFollowup);
     } catch (error) {
       toaster.toast({
         title: "Ask failed",
@@ -294,18 +298,20 @@ export function ChatTab() {
         <button
           type="button"
           aria-label={
-            includeScreenshot
-              ? "Screenshot included — tap to disable"
-              : "Include screenshot — tap to enable"
+            !screenshotEnabled
+              ? "Configure a provider in Settings to enable screenshots"
+              : includeScreenshot
+                ? "Screenshot included — tap to disable"
+                : "Include screenshot — tap to enable"
           }
           aria-pressed={includeScreenshot}
           disabled={!screenshotEnabled || busy}
           title={
-            screenshotEnabled
-              ? includeScreenshot
+            !screenshotEnabled
+              ? "Configure a provider in Settings to enable screenshots"
+              : includeScreenshot
                 ? "Screenshot on"
                 : "Screenshot off"
-              : "Configure a provider in Settings to enable screenshots"
           }
           onClick={() => setIncludeScreenshot((current) => !current)}
           style={{

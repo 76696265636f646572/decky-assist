@@ -211,5 +211,6 @@ def test_default_settings_shape():
 
     assert DEFAULT_SETTINGS["base_url"] == ""
     assert DEFAULT_SETTINGS["screenshot_default"] is False
+    assert DEFAULT_SETTINGS["screenshot_on_followup"] is False
     assert DEFAULT_SETTINGS["verify_ssl"] is True
     assert DEFAULT_SETTINGS["litellm_conversation_tracking"] is False

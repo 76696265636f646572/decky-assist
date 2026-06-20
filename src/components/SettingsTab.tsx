@@ -29,6 +29,7 @@ const emptySettings: PluginSettings = {
   api_key: "",
   model: "",
   screenshot_default: false,
+  screenshot_on_followup: false,
   spoiler_mode: "hint",
   verify_ssl: true,
   litellm_conversation_tracking: false,
@@ -260,6 +261,19 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             checked={settings.screenshot_default}
             disabled={!screenshotEnabled}
             onChange={(checked) => update("screenshot_default", checked)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Include screenshot on follow-up messages"
+            description={
+              screenshotEnabled
+                ? "Default camera state for follow-up messages. You can still toggle the camera per message in chat."
+                : "Configure a provider base URL to enable screenshot options."
+            }
+            checked={settings.screenshot_on_followup}
+            disabled={!screenshotEnabled}
+            onChange={(checked) => update("screenshot_on_followup", checked)}
           />
         </PanelSectionRow>
         <PanelSectionRow>

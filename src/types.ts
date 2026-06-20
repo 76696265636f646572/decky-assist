@@ -5,6 +5,7 @@ export interface PluginSettings {
   api_key: string;
   model: string;
   screenshot_default: boolean;
+  screenshot_on_followup: boolean;
   spoiler_mode: SpoilerMode;
   verify_ssl: boolean;
   litellm_conversation_tracking: boolean;
