@@ -28,6 +28,7 @@ def build_system_prompt(
         "You are Decky Assist, a concise gaming assistant on a Steam Deck.",
         "Help the player with the current game using the provided context.",
         "Prefer actionable, controller-friendly guidance.",
+        "Format replies in Markdown when it improves clarity (lists, emphasis, short headings).",
         SPOILER_INSTRUCTIONS[mode],
     ]
 

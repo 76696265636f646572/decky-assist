@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { askAssistant, getSettings } from "../api";
 import { useGameContext } from "../hooks/useGameContext";
 import { useSettingsVersion } from "../hooks/useSettingsVersion";
+import { MarkdownMessage } from "./MarkdownMessage";
 import type { ChatMessage, PluginSettings } from "../types";
 
 export function ChatTab() {
@@ -155,7 +156,11 @@ export function ChatTab() {
               <div>
                 <strong>{message.role === "user" ? "You" : "Assist"}</strong>
                 {message.usedScreenshot ? <span> (screenshot)</span> : null}
-                <div>{message.content}</div>
+                {message.role === "assistant" ? (
+                  <MarkdownMessage content={message.content} />
+                ) : (
+                  <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
+                )}
               </div>
             </PanelSectionRow>
           ))}
