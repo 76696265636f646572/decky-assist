@@ -1,17 +1,151 @@
-import {
-  ButtonItem,
-  PanelSection,
-  PanelSectionRow,
-  TextField,
-  ToggleField,
-} from "@decky/ui";
+import { TextField } from "@decky/ui";
 import { toaster } from "@decky/api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { FaCamera, FaImage, FaPaperPlane } from "react-icons/fa";
 import { askAssistant, getSettings } from "../api";
 import { useGameContext } from "../hooks/useGameContext";
 import { useSettingsVersion } from "../hooks/useSettingsVersion";
 import { MarkdownMessage } from "./MarkdownMessage";
 import type { ChatMessage, PluginSettings } from "../types";
+
+const chatShell: CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  minHeight: "420px",
+  height: "100%",
+};
+
+const gameStrip: CSSProperties = {
+  flexShrink: 0,
+  padding: "10px 14px",
+  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+  background: "rgba(0, 0, 0, 0.15)",
+};
+
+const messageViewport: CSSProperties = {
+  flex: 1,
+  overflowY: "auto",
+  padding: "12px 10px",
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+};
+
+const composerRow: CSSProperties = {
+  flexShrink: 0,
+  display: "flex",
+  alignItems: "flex-end",
+  gap: "8px",
+  padding: "10px 12px",
+  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+  background: "rgba(0, 0, 0, 0.2)",
+};
+
+const iconButtonBase: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "40px",
+  height: "40px",
+  flexShrink: 0,
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+  borderRadius: "8px",
+  background: "rgba(255, 255, 255, 0.06)",
+  color: "inherit",
+  cursor: "pointer",
+  padding: 0,
+};
+
+const bubbleRow = (isUser: boolean): CSSProperties => ({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: isUser ? "flex-end" : "flex-start",
+  maxWidth: "88%",
+  alignSelf: isUser ? "flex-end" : "flex-start",
+});
+
+const bubbleLabel: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "5px",
+  fontSize: "0.72em",
+  opacity: 0.65,
+  marginBottom: "4px",
+  paddingLeft: "4px",
+  paddingRight: "4px",
+};
+
+const bubbleBody = (isUser: boolean): CSSProperties => ({
+  padding: "10px 14px",
+  borderRadius: isUser ? "14px 14px 4px 14px" : "14px 14px 14px 4px",
+  background: isUser
+    ? "rgba(26, 159, 255, 0.28)"
+    : "rgba(38, 42, 50, 0.92)",
+  border: `1px solid ${isUser ? "rgba(26, 159, 255, 0.35)" : "rgba(255, 255, 255, 0.1)"}`,
+  lineHeight: 1.45,
+  wordBreak: "break-word",
+});
+
+const emptyState: CSSProperties = {
+  flex: 1,
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  textAlign: "center",
+  padding: "24px 20px",
+  opacity: 0.75,
+  gap: "8px",
+};
+
+const typingDots: CSSProperties = {
+  display: "inline-flex",
+  gap: "4px",
+  marginLeft: "6px",
+  verticalAlign: "middle",
+};
+
+interface ChatBubbleProps {
+  message: ChatMessage;
+}
+
+function ChatBubble({ message }: ChatBubbleProps) {
+  const isUser = message.role === "user";
+  const showScreenshotIcon = isUser && Boolean(message.usedScreenshot);
+  return (
+    <div style={bubbleRow(isUser)}>
+      <div style={bubbleLabel}>
+        <span>{isUser ? "You" : "Assist"}</span>
+        {showScreenshotIcon ? (
+          <FaImage size={11} aria-label="Screenshot included" title="Screenshot included" />
+        ) : null}
+      </div>
+      <div style={bubbleBody(isUser)}>
+        {isUser ? (
+          <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
+        ) : (
+          <MarkdownMessage content={message.content} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TypingBubble() {
+  return (
+    <div style={bubbleRow(false)}>
+      <div style={bubbleLabel}>Assist</div>
+      <div style={{ ...bubbleBody(false), opacity: 0.85 }}>
+        Thinking
+        <span style={typingDots} aria-hidden="true">
+          <span>.</span>
+          <span>.</span>
+          <span>.</span>
+        </span>
+      </div>
+    </div>
+  );
+}
 
 export function ChatTab() {
   const game = useGameContext();
@@ -21,7 +155,7 @@ export function ChatTab() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [screenshotEnabled, setScreenshotEnabled] = useState(false);
-  const [selectedModel, setSelectedModel] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,12 +167,10 @@ export function ChatTab() {
         }
         const enabled = Boolean(settings.base_url.trim());
         setScreenshotEnabled(enabled);
-        setSelectedModel(settings.model.trim());
         setIncludeScreenshot(enabled && settings.screenshot_default);
       } catch {
         if (!cancelled) {
           setScreenshotEnabled(false);
-          setSelectedModel("");
           setIncludeScreenshot(false);
         }
       }
@@ -47,6 +179,10 @@ export function ChatTab() {
       cancelled = true;
     };
   }, [settingsVersion]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, busy]);
 
   const onAsk = async () => {
     if (!question.trim()) {
@@ -89,9 +225,15 @@ export function ChatTab() {
         id: `${Date.now()}-assistant`,
         role: "assistant",
         content: result.answer,
-        usedScreenshot: result.used_screenshot,
       };
-      setMessages((current) => [...current, assistantMessage]);
+      setMessages((current) => [
+        ...current.map((message) =>
+          message.id === userMessage.id
+            ? { ...message, usedScreenshot: result.used_screenshot }
+            : message
+        ),
+        assistantMessage,
+      ]);
       setQuestion("");
     } catch (error) {
       toaster.toast({
@@ -104,68 +246,103 @@ export function ChatTab() {
     }
   };
 
-  return (
-    <>
-      <PanelSection title="Current Game">
-        <PanelSectionRow>
-          <div>
-            <strong>{game.title}</strong>
-            {game.app_id ? <div>Steam app ID: {game.app_id}</div> : null}
-          </div>
-        </PanelSectionRow>
-      </PanelSection>
+  const canSend = Boolean(question.trim()) && !busy;
 
-      <PanelSection title="Ask">
-        <PanelSectionRow>
-          <div>
-            <strong>Model:</strong> {selectedModel || "Not selected — configure in Settings"}
+  return (
+    <div style={chatShell}>
+      <div style={gameStrip}>
+        <strong>{game.title}</strong>
+        {game.app_id ? (
+          <div style={{ fontSize: "0.85em", opacity: 0.7, marginTop: "2px" }}>
+            Steam app ID: {game.app_id}
           </div>
-        </PanelSectionRow>
-        <PanelSectionRow>
+        ) : null}
+      </div>
+
+      <div style={messageViewport}>
+        {messages.length === 0 && !busy ? (
+          <div style={emptyState}>
+            <div style={{ fontSize: "1.05em", fontWeight: 600 }}>Ask about {game.title}</div>
+            <div style={{ fontSize: "0.9em", maxWidth: "280px" }}>
+              Type a question below to get help with your current game. Tap the camera icon to
+              include a screenshot.
+            </div>
+          </div>
+        ) : (
+          <>
+            {messages.map((message) => (
+              <ChatBubble key={message.id} message={message} />
+            ))}
+            {busy ? <TypingBubble /> : null}
+          </>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div style={composerRow}>
+        <button
+          type="button"
+          aria-label={
+            includeScreenshot
+              ? "Screenshot included — tap to disable"
+              : "Include screenshot — tap to enable"
+          }
+          aria-pressed={includeScreenshot}
+          disabled={!screenshotEnabled || busy}
+          title={
+            screenshotEnabled
+              ? includeScreenshot
+                ? "Screenshot on"
+                : "Screenshot off"
+              : "Configure a provider in Settings to enable screenshots"
+          }
+          onClick={() => setIncludeScreenshot((current) => !current)}
+          style={{
+            ...iconButtonBase,
+            opacity: !screenshotEnabled || busy ? 0.4 : 1,
+            cursor: !screenshotEnabled || busy ? "not-allowed" : "pointer",
+            background: includeScreenshot
+              ? "rgba(26, 159, 255, 0.35)"
+              : iconButtonBase.background,
+            borderColor: includeScreenshot
+              ? "rgba(26, 159, 255, 0.5)"
+              : "rgba(255, 255, 255, 0.12)",
+          }}
+        >
+          <FaCamera size={18} />
+        </button>
+
+        <div style={{ flex: 1, minWidth: 0 }}>
           <TextField
-            label="Question"
-            description="Ask for help with your current game"
+            label=""
+            description=""
             value={question}
+            disabled={busy}
             onChange={(event) => setQuestion(event.target.value)}
           />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ToggleField
-            label="Include screenshot"
-            description={
-              screenshotEnabled
-                ? "Send a screen capture with this question."
-                : "Configure a provider base URL in Settings to enable screenshots."
-            }
-            checked={includeScreenshot}
-            disabled={!screenshotEnabled || busy}
-            onChange={setIncludeScreenshot}
-          />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={busy} onClick={onAsk}>
-            {busy ? "Thinking..." : "Ask"}
-          </ButtonItem>
-        </PanelSectionRow>
-      </PanelSection>
+        </div>
 
-      {messages.length > 0 ? (
-        <PanelSection title="Session History">
-          {messages.map((message) => (
-            <PanelSectionRow key={message.id}>
-              <div>
-                <strong>{message.role === "user" ? "You" : "Assist"}</strong>
-                {message.usedScreenshot ? <span> (screenshot)</span> : null}
-                {message.role === "assistant" ? (
-                  <MarkdownMessage content={message.content} />
-                ) : (
-                  <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
-                )}
-              </div>
-            </PanelSectionRow>
-          ))}
-        </PanelSection>
-      ) : null}
-    </>
+        <button
+          type="button"
+          aria-label={busy ? "Sending" : "Send message"}
+          disabled={!canSend}
+          title={busy ? "Thinking..." : "Send"}
+          onClick={onAsk}
+          style={{
+            ...iconButtonBase,
+            opacity: canSend ? 1 : 0.4,
+            cursor: canSend ? "pointer" : "not-allowed",
+            background: canSend
+              ? "rgba(26, 159, 255, 0.35)"
+              : iconButtonBase.background,
+            borderColor: canSend
+              ? "rgba(26, 159, 255, 0.5)"
+              : "rgba(255, 255, 255, 0.12)",
+          }}
+        >
+          <FaPaperPlane size={16} />
+        </button>
+      </div>
+    </div>
   );
 }
