@@ -215,3 +215,4 @@ def test_default_settings_shape():
     assert DEFAULT_SETTINGS["verify_ssl"] is True
     assert DEFAULT_SETTINGS["litellm_conversation_tracking"] is False
     assert DEFAULT_SETTINGS["chat_expiry_minutes"] == 0
+    assert DEFAULT_SETTINGS["enter_to_send"] is True

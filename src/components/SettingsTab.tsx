@@ -46,6 +46,7 @@ const emptySettings: PluginSettings = {
   verify_ssl: true,
   litellm_conversation_tracking: false,
   chat_expiry_minutes: 0,
+  enter_to_send: true,
 };
 
 interface SettingsTabProps {
@@ -261,6 +262,14 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             rgOptions={spoilerOptions}
             selectedOption={settings.spoiler_mode}
             onChange={(option) => update("spoiler_mode", option.data as SpoilerMode)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Enter to send"
+            description="Press Enter to send. When off, use the send button."
+            checked={settings.enter_to_send}
+            onChange={(checked) => update("enter_to_send", checked)}
           />
         </PanelSectionRow>
         <PanelSectionRow>

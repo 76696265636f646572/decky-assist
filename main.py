@@ -68,7 +68,9 @@ class Plugin:
         self.settings = SettingsManager(name="settings", settings_directory=_settings_directory())
 
     def _get_settings(self) -> dict:
-        return self.settings.getSetting("settings", DEFAULT_SETTINGS.copy())
+        stored = self.settings.getSetting("settings", DEFAULT_SETTINGS.copy())
+        merged = {**DEFAULT_SETTINGS, **stored}
+        return {key: merged[key] for key in DEFAULT_SETTINGS}
 
     def _save_settings(self, updated: dict) -> dict:
         merged = {**DEFAULT_SETTINGS, **updated}

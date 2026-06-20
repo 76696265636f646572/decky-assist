@@ -10,4 +10,5 @@ DEFAULT_SETTINGS = {
     "verify_ssl": True,
     "litellm_conversation_tracking": False,
     "chat_expiry_minutes": 0,
+    "enter_to_send": True,
 }

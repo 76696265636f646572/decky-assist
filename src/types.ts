@@ -10,6 +10,7 @@ export interface PluginSettings {
   verify_ssl: boolean;
   litellm_conversation_tracking: boolean;
   chat_expiry_minutes: number;
+  enter_to_send: boolean;
 }
 
 export interface GameContext {

@@ -1,6 +1,13 @@
-import { TextField } from "@decky/ui";
 import { toaster } from "@decky/api";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { TextField } from "@decky/ui";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEventHandler,
+} from "react";
 import { FaCamera, FaImage, FaPaperPlane } from "react-icons/fa";
 import { askAssistant, getSettings } from "../api";
 import { useGameContext } from "../hooks/useGameContext";
@@ -48,12 +55,17 @@ const iconButtonBase: CSSProperties = {
   width: "40px",
   height: "40px",
   flexShrink: 0,
+  boxSizing: "border-box",
   border: "1px solid rgba(255, 255, 255, 0.12)",
   borderRadius: "8px",
   background: "rgba(255, 255, 255, 0.06)",
   color: "inherit",
   cursor: "pointer",
   padding: 0,
+};
+
+const composerTextField: CSSProperties = {
+  borderRadius: "8px",
 };
 
 const bubbleRow = (isUser: boolean): CSSProperties => ({
@@ -177,7 +189,9 @@ export function ChatTab() {
   const [screenshotDefault, setScreenshotDefault] = useState(false);
   const [litellmTrackingEnabled, setLitellmTrackingEnabled] = useState(false);
   const [chatExpiryMinutes, setChatExpiryMinutes] = useState(0);
+  const [enterToSend, setEnterToSend] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const composerContainerRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef(crypto.randomUUID());
   const lastActivityAtRef = useRef<number | null>(null);
   const busyRef = useRef(false);
@@ -217,6 +231,7 @@ export function ChatTab() {
         setScreenshotOnFollowup(settings.screenshot_on_followup);
         setLitellmTrackingEnabled(settings.litellm_conversation_tracking);
         setChatExpiryMinutes(settings.chat_expiry_minutes);
+        setEnterToSend(settings.enter_to_send !== false);
       } catch {
         if (!cancelled) {
           setScreenshotEnabled(false);
@@ -252,12 +267,17 @@ export function ChatTab() {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, busy]);
 
-  const onAsk = async () => {
-    if (!question.trim()) {
+  const onAsk = async (messageText?: string) => {
+    const text = (messageText ?? question).trim();
+    if (!text) {
       toaster.toast({
         title: "Missing question",
         body: "Type a question before asking.",
       });
+      return;
+    }
+
+    if (busyRef.current) {
       return;
     }
 
@@ -287,10 +307,15 @@ export function ChatTab() {
       : messages.map(({ role, content }) => ({ role, content }));
     const sendScreenshot = includeScreenshot;
 
+    setQuestion("");
+    requestAnimationFrame(() => {
+      composerContainerRef.current?.querySelector("input")?.focus();
+    });
+
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: "user",
-      content: question.trim(),
+      content: text,
       usedScreenshot: sendScreenshot,
     };
 
@@ -299,7 +324,7 @@ export function ChatTab() {
 
     try {
       const result = await askAssistant(
-        question.trim(),
+        text,
         sendScreenshot,
         game,
         litellmTrackingEnabled ? conversationIdRef.current : null,
@@ -318,7 +343,6 @@ export function ChatTab() {
         ),
         assistantMessage,
       ]);
-      setQuestion("");
       setIncludeScreenshot(screenshotOnFollowup);
       lastActivityAtRef.current = Date.now();
     } catch (error) {
@@ -327,12 +351,33 @@ export function ChatTab() {
         body: String(error),
       });
       setMessages((current) => current.slice(0, -1));
+      setQuestion(text);
+      requestAnimationFrame(() => {
+        composerContainerRef.current?.querySelector("input")?.focus();
+      });
     } finally {
       setBusy(false);
     }
   };
 
   const canSend = Boolean(question.trim()) && !busy;
+
+  const onComposerKeyDown: KeyboardEventHandler<HTMLInputElement> = (event) => {
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
+    const isEnter = event.key === "Enter" || event.keyCode === 13;
+    if (!isEnter) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    if (enterToSend && !busy && question.trim()) {
+      onAsk(question);
+    }
+  };
 
   return (
     <div style={chatShell}>
@@ -400,36 +445,39 @@ export function ChatTab() {
           <FaCamera size={18} />
         </button>
 
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div ref={composerContainerRef} style={{ flex: 1, minWidth: 0 }}>
           <TextField
             label=""
             description=""
             value={question}
-            disabled={busy}
             onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={onComposerKeyDown}
+            style={composerTextField}
           />
         </div>
 
-        <button
-          type="button"
-          aria-label={busy ? "Sending" : "Send message"}
-          disabled={!canSend}
-          title={busy ? "Thinking..." : "Send"}
-          onClick={onAsk}
-          style={{
-            ...iconButtonBase,
-            opacity: canSend ? 1 : 0.4,
-            cursor: canSend ? "pointer" : "not-allowed",
-            background: canSend
-              ? "rgba(26, 159, 255, 0.35)"
-              : iconButtonBase.background,
-            borderColor: canSend
-              ? "rgba(26, 159, 255, 0.5)"
-              : "rgba(255, 255, 255, 0.12)",
-          }}
-        >
-          <FaPaperPlane size={16} />
-        </button>
+        {!enterToSend ? (
+          <button
+            type="button"
+            aria-label={busy ? "Sending" : "Send message"}
+            disabled={!canSend}
+            title={busy ? "Thinking..." : "Send"}
+            onClick={() => onAsk()}
+            style={{
+              ...iconButtonBase,
+              opacity: canSend ? 1 : 0.4,
+              cursor: canSend ? "pointer" : "not-allowed",
+              background: canSend
+                ? "rgba(26, 159, 255, 0.35)"
+                : iconButtonBase.background,
+              borderColor: canSend
+                ? "rgba(26, 159, 255, 0.5)"
+                : "rgba(255, 255, 255, 0.12)",
+            }}
+          >
+            <FaPaperPlane size={16} />
+          </button>
+        ) : null}
       </div>
     </div>
   );
