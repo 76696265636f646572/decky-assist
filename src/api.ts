@@ -1,6 +1,7 @@
 import { callable } from "@decky/api";
 import type {
   AskAssistantResult,
+  ChatHistoryMessage,
   GameContext,
   ModelsResult,
   PluginSettings,
@@ -16,6 +17,12 @@ export const testProviderConnection = callable<[], { ok: boolean; message: strin
 export const captureScreenshot = callable<[], ScreenshotResult>("capture_screenshot");
 export const getRunningGame = callable<[], GameContext>("get_running_game");
 export const askAssistant = callable<
-  [question: string, includeScreenshot: boolean, gameContext: GameContext | null],
+  [
+    question: string,
+    includeScreenshot: boolean,
+    gameContext: GameContext | null,
+    conversationId: string | null,
+    history: ChatHistoryMessage[],
+  ],
   AskAssistantResult
 >("ask_assistant");

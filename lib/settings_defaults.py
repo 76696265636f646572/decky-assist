@@ -7,4 +7,5 @@ DEFAULT_SETTINGS = {
     "screenshot_default": False,
     "spoiler_mode": "hint",
     "verify_ssl": True,
+    "litellm_conversation_tracking": False,
 }

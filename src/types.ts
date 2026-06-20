@@ -7,11 +7,17 @@ export interface PluginSettings {
   screenshot_default: boolean;
   spoiler_mode: SpoilerMode;
   verify_ssl: boolean;
+  litellm_conversation_tracking: boolean;
 }
 
 export interface GameContext {
   app_id: number | null;
   title: string;
+}
+
+export interface ChatHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
 }
 
 export interface ChatMessage {

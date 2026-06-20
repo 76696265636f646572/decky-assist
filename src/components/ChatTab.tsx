@@ -155,7 +155,9 @@ export function ChatTab() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [screenshotEnabled, setScreenshotEnabled] = useState(false);
+  const [litellmTrackingEnabled, setLitellmTrackingEnabled] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const conversationIdRef = useRef(crypto.randomUUID());
 
   useEffect(() => {
     let cancelled = false;
@@ -168,6 +170,7 @@ export function ChatTab() {
         const enabled = Boolean(settings.base_url.trim());
         setScreenshotEnabled(enabled);
         setIncludeScreenshot(enabled && settings.screenshot_default);
+        setLitellmTrackingEnabled(settings.litellm_conversation_tracking);
       } catch {
         if (!cancelled) {
           setScreenshotEnabled(false);
@@ -209,8 +212,10 @@ export function ChatTab() {
       return;
     }
 
+    const priorHistory = messages.map(({ role, content }) => ({ role, content }));
+
     const userMessage: ChatMessage = {
-      id: `${Date.now()}-user`,
+      id: crypto.randomUUID(),
       role: "user",
       content: question.trim(),
       usedScreenshot: includeScreenshot,
@@ -220,9 +225,15 @@ export function ChatTab() {
     setBusy(true);
 
     try {
-      const result = await askAssistant(question.trim(), includeScreenshot, game);
+      const result = await askAssistant(
+        question.trim(),
+        includeScreenshot,
+        game,
+        litellmTrackingEnabled ? conversationIdRef.current : null,
+        priorHistory
+      );
       const assistantMessage: ChatMessage = {
-        id: `${Date.now()}-assistant`,
+        id: crypto.randomUUID(),
         role: "assistant",
         content: result.answer,
       };

@@ -7,6 +7,7 @@ from lib.prompts import SPOILER_MODES, build_system_prompt
 from lib.provider_client import (
     ProviderError,
     build_api_url,
+    build_chat_messages,
     build_user_content,
     chat_completion,
     fetch_models,
@@ -53,6 +54,58 @@ def test_build_user_content_multimodal():
     assert "abc123" in content[1]["image_url"]["url"]
 
 
+def test_build_chat_messages_includes_prior_turns():
+    messages = build_chat_messages(
+        "system",
+        [
+            {"role": "user", "content": "Where am I?"},
+            {"role": "assistant", "content": "You are in Tartarus."},
+        ],
+        "What next?",
+    )
+    assert messages[0] == {"role": "system", "content": "system"}
+    assert messages[1] == {"role": "user", "content": "Where am I?"}
+    assert messages[2] == {"role": "assistant", "content": "You are in Tartarus."}
+    assert messages[3] == {"role": "user", "content": "What next?"}
+
+
+def test_build_chat_messages_skips_invalid_history_entries():
+    messages = build_chat_messages(
+        "system",
+        [
+            {"role": "system", "content": "ignored"},
+            {"role": "user", "content": "   "},
+            {"role": "assistant", "content": "Valid reply"},
+        ],
+        "Follow up",
+    )
+    assert len(messages) == 3
+    assert messages[1] == {"role": "assistant", "content": "Valid reply"}
+    assert messages[2] == {"role": "user", "content": "Follow up"}
+
+
+@patch("lib.provider_client._request_json")
+def test_chat_completion_forwards_history(mock_request):
+    mock_request.return_value = {
+        "choices": [{"message": {"content": "Keep going left."}}]
+    }
+    chat_completion(
+        "http://localhost:11434/v1",
+        None,
+        "llama3",
+        "system",
+        "And then?",
+        history=[
+            {"role": "user", "content": "Where should I go?"},
+            {"role": "assistant", "content": "Go left."},
+        ],
+    )
+    payload = mock_request.call_args.kwargs["payload"]
+    assert payload["messages"][1]["content"] == "Where should I go?"
+    assert payload["messages"][2]["content"] == "Go left."
+    assert payload["messages"][3]["content"] == "And then?"
+
+
 @patch("lib.provider_client._request_json")
 def test_fetch_models_returns_sorted_ids(mock_request):
     mock_request.return_value = {
@@ -87,6 +140,25 @@ def test_chat_completion_returns_message_text(mock_request):
         "Where should I go?",
     )
     assert answer == "Try the left path."
+    payload = mock_request.call_args.kwargs["payload"]
+    assert "litellm_session_id" not in payload
+
+
+@patch("lib.provider_client._request_json")
+def test_chat_completion_includes_litellm_session_id(mock_request):
+    mock_request.return_value = {
+        "choices": [{"message": {"content": "Try the left path."}}]
+    }
+    chat_completion(
+        "http://localhost:11434/v1",
+        None,
+        "llama3",
+        "system",
+        "Where should I go?",
+        conversation_id="conv-abc-123",
+    )
+    payload = mock_request.call_args.kwargs["payload"]
+    assert payload["litellm_session_id"] == "conv-abc-123"
 
 
 @patch("lib.provider_client._request_json")
@@ -140,3 +212,4 @@ def test_default_settings_shape():
     assert DEFAULT_SETTINGS["base_url"] == ""
     assert DEFAULT_SETTINGS["screenshot_default"] is False
     assert DEFAULT_SETTINGS["verify_ssl"] is True
+    assert DEFAULT_SETTINGS["litellm_conversation_tracking"] is False

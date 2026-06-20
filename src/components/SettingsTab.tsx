@@ -31,6 +31,7 @@ const emptySettings: PluginSettings = {
   screenshot_default: false,
   spoiler_mode: "hint",
   verify_ssl: true,
+  litellm_conversation_tracking: false,
 };
 
 interface SettingsTabProps {
@@ -229,6 +230,14 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
           <ButtonItem layout="below" disabled={busy} onClick={onTestConnection}>
             Test Connection
           </ButtonItem>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="LiteLLM conversation tracking"
+            description="Send litellm_session_id on chat requests so LiteLLM proxies can group turns into one conversation."
+            checked={settings.litellm_conversation_tracking}
+            onChange={(checked) => update("litellm_conversation_tracking", checked)}
+          />
         </PanelSectionRow>
       </PanelSection>
 

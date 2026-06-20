@@ -145,6 +145,27 @@ def build_user_content(question: str, image_base64: str | None = None) -> Any:
     ]
 
 
+def build_chat_messages(
+    system_prompt: str,
+    history: list[dict[str, str]] | None,
+    question: str,
+    image_base64: str | None = None,
+) -> list[dict[str, Any]]:
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+    for turn in history or []:
+        role = turn.get("role")
+        content = turn.get("content")
+        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+            messages.append({"role": role, "content": content})
+    messages.append(
+        {
+            "role": "user",
+            "content": build_user_content(question, image_base64),
+        }
+    )
+    return messages
+
+
 def chat_completion(
     base_url: str,
     api_key: str | None,
@@ -154,6 +175,8 @@ def chat_completion(
     image_base64: str | None = None,
     timeout: int = 120,
     verify_ssl: bool = True,
+    conversation_id: str | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> str:
     if not base_url.strip():
         raise ProviderError("Provider base URL is required.")
@@ -163,12 +186,11 @@ def chat_completion(
     url = build_api_url(base_url, "chat/completions")
     payload = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": build_user_content(question, image_base64)},
-        ],
+        "messages": build_chat_messages(system_prompt, history, question, image_base64),
         "temperature": 0.4,
     }
+    if conversation_id and conversation_id.strip():
+        payload["litellm_session_id"] = conversation_id.strip()
     response = _request_json(
         "POST",
         url,

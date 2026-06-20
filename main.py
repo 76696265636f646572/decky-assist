@@ -127,6 +127,8 @@ class Plugin:
         question: str,
         include_screenshot: bool,
         game_context: dict | None,
+        conversation_id: str | None = None,
+        history: list[dict] | None = None,
     ) -> dict:
         settings = self._get_settings()
         base_url = settings.get("base_url", "").strip()
@@ -169,6 +171,8 @@ class Plugin:
                 image_base64,
                 120,
                 **self._provider_kwargs(settings),
+                conversation_id=conversation_id,
+                history=history,
             )
         except ProviderError:
             raise
