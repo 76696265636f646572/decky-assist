@@ -40,12 +40,15 @@ from lib.prompts import build_system_prompt
 from lib.provider_client import (
     ProviderError,
     chat_completion,
+    chat_completion_with_tools,
     fetch_models,
     stream_chat_completion,
+    stream_chat_completion_with_tools,
     verify_provider_connection,
 )
 from lib.screenshot import capture_screenshot
 from lib.settings_defaults import DEFAULT_SETTINGS
+from tools import create_web_tool_registry
 
 
 def _settings_directory() -> str:
@@ -159,26 +162,33 @@ class Plugin:
         if used_screenshot:
             context["has_screenshot"] = True
 
+        web_tools_enabled = bool(settings.get("web_tools_enabled", False))
         system_prompt = build_system_prompt(
             settings.get("spoiler_mode", "hint"),
             context,
+            web_tools_enabled,
         )
 
         loop = asyncio.get_running_loop()
         provider_kwargs = self._provider_kwargs(settings)
 
-        def on_chunk(chunk_type: str, delta: str) -> None:
+        def on_chunk(chunk_type: str, payload) -> None:
             if not request_id or not request_id.strip():
                 return
+
+            event = {
+                "request_id": request_id.strip(),
+                "type": chunk_type,
+            }
+            if isinstance(payload, dict):
+                event.update(payload)
+            else:
+                event["delta"] = payload
 
             asyncio.run_coroutine_threadsafe(
                 decky.emit(
                     "assistant_stream",
-                    {
-                        "request_id": request_id.strip(),
-                        "type": chunk_type,
-                        "delta": delta,
-                    },
+                    event,
                 ),
                 loop,
             )
@@ -187,28 +197,28 @@ class Plugin:
         reasoning = ""
 
         try:
-            answer, reasoning = await asyncio.to_thread(
-                stream_chat_completion,
-                base_url,
-                settings.get("api_key") or None,
-                model,
-                system_prompt,
-                question.strip(),
-                image_base64,
-                120,
-                **provider_kwargs,
-                conversation_id=conversation_id,
-                history=history,
-                on_chunk=on_chunk,
-            )
-        except Exception as stream_exc:
-            decky.logger.warning(
-                "Streaming chat failed, falling back to blocking completion: %s",
-                stream_exc,
-            )
-            try:
+            if web_tools_enabled:
+                tool_registry = create_web_tool_registry(settings.get("searxng_base_url", ""))
                 answer, reasoning = await asyncio.to_thread(
-                    chat_completion,
+                    stream_chat_completion_with_tools,
+                    base_url,
+                    settings.get("api_key") or None,
+                    model,
+                    system_prompt,
+                    question.strip(),
+                    tool_registry.definitions(),
+                    tool_registry.execute,
+                    image_base64,
+                    120,
+                    **provider_kwargs,
+                    conversation_id=conversation_id,
+                    history=history,
+                    on_chunk=on_chunk,
+                    tool_status_label=tool_registry.status_label,
+                )
+            else:
+                answer, reasoning = await asyncio.to_thread(
+                    stream_chat_completion,
                     base_url,
                     settings.get("api_key") or None,
                     model,
@@ -219,7 +229,47 @@ class Plugin:
                     **provider_kwargs,
                     conversation_id=conversation_id,
                     history=history,
+                    on_chunk=on_chunk,
                 )
+        except Exception as stream_exc:
+            decky.logger.warning(
+                "Streaming chat failed, falling back to blocking completion: %s",
+                stream_exc,
+            )
+            try:
+                if web_tools_enabled:
+                    tool_registry = create_web_tool_registry(settings.get("searxng_base_url", ""))
+                    answer, reasoning = await asyncio.to_thread(
+                        chat_completion_with_tools,
+                        base_url,
+                        settings.get("api_key") or None,
+                        model,
+                        system_prompt,
+                        question.strip(),
+                        tool_registry.definitions(),
+                        tool_registry.execute,
+                        image_base64,
+                        120,
+                        **provider_kwargs,
+                        conversation_id=conversation_id,
+                        history=history,
+                        on_chunk=on_chunk,
+                        tool_status_label=tool_registry.status_label,
+                    )
+                else:
+                    answer, reasoning = await asyncio.to_thread(
+                        chat_completion,
+                        base_url,
+                        settings.get("api_key") or None,
+                        model,
+                        system_prompt,
+                        question.strip(),
+                        image_base64,
+                        120,
+                        **provider_kwargs,
+                        conversation_id=conversation_id,
+                        history=history,
+                    )
             except ProviderError:
                 raise
             except Exception as exc:  # pragma: no cover

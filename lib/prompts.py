@@ -22,6 +22,7 @@ SPOILER_INSTRUCTIONS: dict[str, str] = {
 def build_system_prompt(
     spoiler_mode: str,
     game_context: dict[str, Any] | None = None,
+    web_tools_enabled: bool = False,
 ) -> str:
     mode = spoiler_mode if spoiler_mode in SPOILER_MODES else "hint"
     lines = [
@@ -44,6 +45,13 @@ def build_system_prompt(
         lines.append(
             "A screenshot of the current screen is attached. Use it to interpret "
             "UI, objectives, maps, inventory, or on-screen clues."
+        )
+
+    if web_tools_enabled:
+        lines.append(
+            "Web tools are enabled. Call web_search when the answer depends on current information, "
+            "patch notes, guides, or facts beyond your training data. Call web_fetch when a specific "
+            "URL or search result needs full page details."
         )
 
     return "\n".join(lines)

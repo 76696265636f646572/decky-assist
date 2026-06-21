@@ -15,6 +15,7 @@ import { useGameContext } from "../hooks/useGameContext";
 import { useSettingsVersion } from "../hooks/useSettingsVersion";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { ReasoningBlock } from "./ReasoningBlock";
+import { ToolActivityBlock } from "./ToolActivityBlock";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
 import type { AssistantStreamEvent, ChatMessage, PluginSettings } from "../types";
 
@@ -156,14 +157,21 @@ interface ChatBubbleProps {
   message: ChatMessage;
   showReasoning: boolean;
   onToggleReasoning: (messageId: string) => void;
+  onToggleToolCalls: (messageId: string) => void;
 }
 
-function ChatBubble({ message, showReasoning, onToggleReasoning }: ChatBubbleProps) {
+function ChatBubble({
+  message,
+  showReasoning,
+  onToggleReasoning,
+  onToggleToolCalls,
+}: ChatBubbleProps) {
   const isUser = message.role === "user";
   const showScreenshotIcon = isUser && Boolean(message.usedScreenshot);
   const isStreaming = Boolean(message.isStreaming);
   const hasContent = Boolean(message.content);
   const hasReasoning = Boolean(message.reasoning?.trim());
+  const hasToolCalls = Boolean(message.toolCalls?.length);
 
   return (
     <div style={bubbleRow(isUser)}>
@@ -185,13 +193,19 @@ function ChatBubble({ message, showReasoning, onToggleReasoning }: ChatBubblePro
               showReasoning={showReasoning}
               onToggle={() => onToggleReasoning(message.id)}
             />
+            <ToolActivityBlock
+              toolCalls={message.toolCalls ?? []}
+              expanded={message.toolCallsExpanded ?? false}
+              isStreaming={isStreaming}
+              onToggle={() => onToggleToolCalls(message.id)}
+            />
             {hasContent ? (
               isStreaming ? (
                 <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
               ) : (
                 <MarkdownMessage content={message.content} />
               )
-            ) : isStreaming && !hasReasoning ? (
+            ) : isStreaming && !hasReasoning && !hasToolCalls ? (
               <div style={{ opacity: 0.85 }}>
                 Thinking
                 <span style={typingDots} aria-hidden="true">
@@ -274,6 +288,16 @@ export function ChatTab() {
     );
   }, []);
 
+  const onToggleToolCalls = useCallback((messageId: string) => {
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId
+          ? { ...message, toolCallsExpanded: !message.toolCallsExpanded }
+          : message
+      )
+    );
+  }, []);
+
   useEffect(() => {
     const handler = (event: AssistantStreamEvent) => {
       const requestId = activeRequestIdRef.current;
@@ -296,9 +320,54 @@ export function ChatTab() {
               reasoningExpanded: true,
             };
           }
+          if (event.type === "tool_start") {
+            const toolCallId = event.id ?? `${event.name ?? "tool"}-${message.toolCalls?.length ?? 0}`;
+            const nextToolCall = {
+              id: toolCallId,
+              name: event.name ?? "tool",
+              label: event.label ?? event.name ?? "Using tool",
+              input: event.input,
+              status: "running" as const,
+            };
+            const existing = message.toolCalls ?? [];
+            const hasExisting = existing.some((toolCall) => toolCall.id === toolCallId);
+            return {
+              ...message,
+              toolCalls: hasExisting
+                ? existing.map((toolCall) =>
+                    toolCall.id === toolCallId ? { ...toolCall, ...nextToolCall } : toolCall
+                  )
+                : [...existing, nextToolCall],
+              toolCallsExpanded: true,
+              reasoningExpanded: false,
+            };
+          }
+          if (event.type === "tool_result") {
+            const toolCallId = event.id ?? `${event.name ?? "tool"}-${message.toolCalls?.length ?? 0}`;
+            const completedToolCall = {
+              id: toolCallId,
+              name: event.name ?? "tool",
+              label: event.label ?? event.name ?? "Using tool",
+              input: event.input,
+              output: event.output,
+              isError: Boolean(event.is_error),
+              status: "complete" as const,
+            };
+            const existing = message.toolCalls ?? [];
+            const hasExisting = existing.some((toolCall) => toolCall.id === toolCallId);
+            return {
+              ...message,
+              toolCalls: hasExisting
+                ? existing.map((toolCall) =>
+                    toolCall.id === toolCallId ? { ...toolCall, ...completedToolCall } : toolCall
+                  )
+                : [...existing, completedToolCall],
+              toolCallsExpanded: message.isStreaming ? true : message.toolCallsExpanded,
+            };
+          }
           return {
             ...message,
-            content: message.content + event.delta,
+            content: message.content + (event.delta ?? ""),
             reasoningExpanded: false,
           };
         })
@@ -443,6 +512,8 @@ export function ChatTab() {
       reasoning: "",
       isStreaming: true,
       reasoningExpanded: true,
+      toolCalls: [],
+      toolCallsExpanded: false,
     };
 
     setMessages((current) => [...current, userMessage, assistantPlaceholder]);
@@ -474,6 +545,7 @@ export function ChatTab() {
               reasoning,
               isStreaming: false,
               reasoningExpanded: false,
+              toolCallsExpanded: false,
             };
           }
           return message;
@@ -565,6 +637,7 @@ export function ChatTab() {
                 message={message}
                 showReasoning={showReasoning}
                 onToggleReasoning={onToggleReasoning}
+                onToggleToolCalls={onToggleToolCalls}
               />
             ))}
           </>

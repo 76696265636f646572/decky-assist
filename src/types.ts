@@ -12,6 +12,8 @@ export interface PluginSettings {
   chat_expiry_minutes: number;
   enter_to_send: boolean;
   show_reasoning: boolean;
+  web_tools_enabled: boolean;
+  searxng_base_url: string;
 }
 
 export interface GameContext {
@@ -32,6 +34,8 @@ export interface ChatMessage {
   reasoning?: string;
   isStreaming?: boolean;
   reasoningExpanded?: boolean;
+  toolCalls?: ToolCallStep[];
+  toolCallsExpanded?: boolean;
 }
 
 export interface AskAssistantResult {
@@ -44,8 +48,24 @@ export interface AskAssistantResult {
 
 export interface AssistantStreamEvent {
   request_id: string;
-  type: "reasoning" | "content";
-  delta: string;
+  type: "reasoning" | "content" | "tool_start" | "tool_result";
+  delta?: string;
+  id?: string;
+  name?: string;
+  input?: Record<string, unknown>;
+  label?: string;
+  output?: string;
+  is_error?: boolean;
+}
+
+export interface ToolCallStep {
+  id: string;
+  name: string;
+  label: string;
+  input?: Record<string, unknown>;
+  output?: string;
+  isError?: boolean;
+  status: "running" | "complete";
 }
 
 export interface ScreenshotResult {

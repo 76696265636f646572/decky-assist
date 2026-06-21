@@ -15,7 +15,9 @@ from lib.provider_client import (
     fetch_models,
     normalize_base_url,
     parse_stream_delta,
+    parse_stream_tool_calls,
     stream_chat_completion,
+    stream_chat_completion_with_tools,
     verify_provider_connection,
 )
 
@@ -268,6 +270,8 @@ def test_default_settings_shape():
     assert DEFAULT_SETTINGS["chat_expiry_minutes"] == 0
     assert DEFAULT_SETTINGS["enter_to_send"] is True
     assert DEFAULT_SETTINGS["show_reasoning"] is True
+    assert DEFAULT_SETTINGS["web_tools_enabled"] is False
+    assert DEFAULT_SETTINGS["searxng_base_url"] == ""
 
 
 def test_parse_stream_delta_reasoning_content():
@@ -300,6 +304,33 @@ def test_parse_stream_delta_content():
 def test_parse_stream_delta_empty_chunk():
     assert parse_stream_delta({}) == (None, None)
     assert parse_stream_delta({"choices": []}) == (None, None)
+
+
+def test_parse_stream_tool_calls_extracts_deltas():
+    chunk = {
+        "choices": [
+            {
+                "delta": {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {
+                                "name": "web_search",
+                                "arguments": '{"query":"Hades"}',
+                            },
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+
+    tool_calls = parse_stream_tool_calls(chunk)
+
+    assert tool_calls[0]["id"] == "call_1"
+    assert tool_calls[0]["function"]["name"] == "web_search"
 
 
 def test_consume_sse_lines_accumulates_reasoning_and_content():
@@ -375,3 +406,118 @@ def test_read_sse_stream_invokes_on_chunk_per_line():
     assert content == "Hi"
     assert reasoning == "one"
     assert chunks == [("reasoning", "one"), ("content", "Hi")]
+
+
+@patch("lib.provider_client._read_sse_stream_turn")
+def test_stream_chat_completion_with_tools_executes_and_continues(mock_read_turn):
+    mock_read_turn.side_effect = [
+        {
+            "content": "",
+            "reasoning": "",
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "web_search",
+                        "arguments": '{"query":"Hades boss guide"}',
+                    },
+                }
+            ],
+        },
+        {"content": "Use cover and wait for the opening.", "reasoning": "", "tool_calls": []},
+    ]
+    chunks: list[tuple[str, object]] = []
+
+    def execute_tool(name: str, arguments: dict):
+        assert name == "web_search"
+        assert arguments["query"] == "Hades boss guide"
+        return "Search results"
+
+    answer, reasoning = stream_chat_completion_with_tools(
+        "http://localhost:11434/v1",
+        None,
+        "llama3",
+        "system",
+        "How do I win?",
+        [
+            {
+                "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "description": "Search",
+                    "parameters": {"type": "object", "properties": {}, "required": []},
+                },
+            }
+        ],
+        execute_tool,
+        on_chunk=lambda chunk_type, payload: chunks.append((chunk_type, payload)),
+        tool_status_label=lambda name, arguments: f"Searching {arguments['query']}",
+    )
+
+    assert answer == "Use cover and wait for the opening."
+    assert reasoning == ""
+    first_payload = mock_read_turn.call_args_list[0].args[2]
+    second_payload = mock_read_turn.call_args_list[1].args[2]
+    assert first_payload["tools"][0]["function"]["name"] == "web_search"
+    assert second_payload["messages"][-2]["tool_calls"][0]["id"] == "call_1"
+    assert second_payload["messages"][-1]["role"] == "tool"
+    assert chunks[0][0] == "tool_start"
+    assert chunks[1][0] == "tool_result"
+
+
+@patch("tools.web_search._request")
+def test_web_search_uses_configured_searxng(mock_request):
+    from tools.web_search import WebSearchTool
+
+    mock_request.return_value = json.dumps(
+        {
+            "results": [
+                {
+                    "title": "Guide",
+                    "url": "https://example.com/guide",
+                    "content": "Useful guide text",
+                }
+            ]
+        }
+    )
+
+    output = WebSearchTool("https://searx.example").execute(
+        {"query": "Hades", "num_results": 1}
+    )
+
+    assert "Search results from SearXNG" in output
+    assert "Useful guide text" in output
+    assert mock_request.call_args.args[0].startswith("https://searx.example/search?")
+
+
+@patch("tools.web_search._request")
+def test_web_search_duckduckgo_uses_post_html_fallback(mock_request):
+    from tools.web_search import WebSearchTool
+
+    def fake_request(url, *, method="GET", data=None, headers=None, timeout=10):
+        if "api.duckduckgo.com" in url:
+            return json.dumps({"AbstractText": "", "RelatedTopics": []})
+        if method == "POST" and "html.duckduckgo.com/html/" in url:
+            return (
+                '<div class="result">'
+                '<a class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com">'
+                "Example Result</a>"
+                '<a class="result__snippet">Patch notes summary</a>'
+                "</div>"
+            )
+        raise AssertionError(f"unexpected request: {method} {url}")
+
+    mock_request.side_effect = fake_request
+    output = WebSearchTool().execute({"query": "Hades 2 patch notes", "num_results": 1})
+
+    assert "Search results from DuckDuckGo" in output
+    assert "Example Result" in output
+    assert "https://example.com" in output
+
+
+def test_web_fetch_blocks_loopback_urls():
+    from tools.web_fetch import FetchSafetyError, _validate_public_url
+
+    with pytest.raises(FetchSafetyError):
+        _validate_public_url("http://127.0.0.1:8080")

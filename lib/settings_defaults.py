@@ -12,4 +12,6 @@ DEFAULT_SETTINGS = {
     "chat_expiry_minutes": 0,
     "enter_to_send": True,
     "show_reasoning": True,
+    "web_tools_enabled": False,
+    "searxng_base_url": "",
 }

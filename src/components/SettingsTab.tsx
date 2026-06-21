@@ -48,6 +48,8 @@ const emptySettings: PluginSettings = {
   chat_expiry_minutes: 0,
   enter_to_send: true,
   show_reasoning: true,
+  web_tools_enabled: false,
+  searxng_base_url: "",
 };
 
 interface SettingsTabProps {
@@ -279,6 +281,23 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             description="Display model thinking while it generates. Thinking expands during reasoning and collapses when the answer streams."
             checked={settings.show_reasoning}
             onChange={(checked) => update("show_reasoning", checked)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Enable web tools"
+            description="Allow capable models to search the web and fetch public pages during answers."
+            checked={settings.web_tools_enabled}
+            onChange={(checked) => update("web_tools_enabled", checked)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <TextField
+            label="SearXNG Base URL"
+            description="Optional. When set, searches use this SearXNG instance before DuckDuckGo fallback."
+            value={settings.searxng_base_url}
+            disabled={!settings.web_tools_enabled}
+            onChange={(event) => update("searxng_base_url", event.target.value)}
           />
         </PanelSectionRow>
         <PanelSectionRow>
