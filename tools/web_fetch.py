@@ -139,7 +139,8 @@ class WebFetchTool(BaseTool):
 
     def status_label(self, arguments: dict[str, Any]) -> str:
         url = str(arguments.get("url") or "").strip()
-        host = urllib.parse.urlparse(url).netloc if url else ""
+        parsed = urllib.parse.urlparse(url)
+        host = parsed.hostname or parsed.netloc if url else ""
         if host:
             return f'Reading "{host}"'
         return "Reading page"

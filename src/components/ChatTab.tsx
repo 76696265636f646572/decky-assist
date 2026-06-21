@@ -26,7 +26,7 @@ import {
   toolCallsFromTurnItems,
   upsertToolTurn,
 } from "../lib/turnItems";
-import type { AssistantStreamEvent, ChatMessage, PluginSettings, ToolCallStep } from "../types";
+import type { AssistantStreamEvent, ChatMessage, PluginSettings, ToolCallStep, TurnItem } from "../types";
 
 const chatShell: CSSProperties = {
   display: "flex",
@@ -155,6 +155,34 @@ function formatExpiryMinutes(minutes: number): string {
   return `${minutes} minutes`;
 }
 
+function buildMessageScrollKey(messages: ChatMessage[]): string {
+  return messages
+    .map((message) => {
+      const parts = [message.id, message.content.length];
+      if (message.isStreaming) {
+        parts.push(String(message.reasoning?.length ?? 0));
+        parts.push(buildTurnItemsScrollKey(message.turnItems));
+      }
+      return parts.join(":");
+    })
+    .join("|");
+}
+
+function buildTurnItemsScrollKey(items: TurnItem[] | undefined): string {
+  if (!items?.length) {
+    return "";
+  }
+
+  return items
+    .map((item) => {
+      if (item.kind === "reasoning") {
+        return `r:${item.text.length}`;
+      }
+      return `t:${item.step.status}:${item.step.name}:${item.step.label}`;
+    })
+    .join(",");
+}
+
 function isChatExpired(lastActivityAt: number | null, expiryMinutes: number): boolean {
   if (expiryMinutes <= 0 || lastActivityAt === null) {
     return false;
@@ -255,6 +283,8 @@ export function ChatTab() {
   const [enterToSend, setEnterToSend] = useState(true);
   const [showReasoning, setShowReasoning] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messageViewportRef = useRef<HTMLDivElement>(null);
+  const lastScrollKeyRef = useRef("");
   const composerContainerRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef(crypto.randomUUID());
   const lastActivityAtRef = useRef<number | null>(null);
@@ -268,6 +298,7 @@ export function ChatTab() {
     conversationIdRef.current = crypto.randomUUID();
     lastActivityAtRef.current = null;
     activeRequestIdRef.current = null;
+    lastScrollKeyRef.current = "";
     setIncludeScreenshot(screenshotEnabled && screenshotDefault);
     if (busyRef.current) {
       setBusy(false);
@@ -464,9 +495,29 @@ export function ChatTab() {
     resetChatSession();
   }, [game.app_id, resetChatSession]);
 
+  const scrollToBottom = useCallback((instant: boolean) => {
+    const viewport = messageViewportRef.current;
+    if (viewport) {
+      viewport.scrollTo({
+        top: viewport.scrollHeight,
+        behavior: instant ? "auto" : "smooth",
+      });
+      return;
+    }
+    messagesEndRef.current?.scrollIntoView({
+      behavior: instant ? "auto" : "smooth",
+      block: "end",
+    });
+  }, []);
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages, busy]);
+    const scrollKey = buildMessageScrollKey(messages);
+    if (scrollKey === lastScrollKeyRef.current) {
+      return;
+    }
+    lastScrollKeyRef.current = scrollKey;
+    scrollToBottom(busy);
+  }, [messages, busy, scrollToBottom]);
 
   const onAsk = async (messageText?: string) => {
     const text = (messageText ?? question).trim();
@@ -655,7 +706,7 @@ export function ChatTab() {
         </div>
       </div>
 
-      <div style={messageViewport}>
+      <div ref={messageViewportRef} style={messageViewport}>
         {messages.length === 0 && !busy ? (
           <div style={emptyState}>
             <div style={{ fontSize: "1.05em", fontWeight: 600 }}>Ask about {game.title}</div>
