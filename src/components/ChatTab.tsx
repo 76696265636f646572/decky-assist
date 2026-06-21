@@ -230,13 +230,22 @@ export function ChatTab() {
   const busyRef = useRef(false);
   const activeRequestIdRef = useRef<string | null>(null);
   const showReasoningRef = useRef(true);
+  const prevGameAppIdRef = useRef<number | null | undefined>(undefined);
+
+  const resetChatSession = useCallback(() => {
+    setMessages([]);
+    conversationIdRef.current = crypto.randomUUID();
+    lastActivityAtRef.current = null;
+    activeRequestIdRef.current = null;
+    setIncludeScreenshot(screenshotEnabled && screenshotDefault);
+    if (busyRef.current) {
+      setBusy(false);
+    }
+  }, [screenshotDefault, screenshotEnabled]);
 
   const clearExpiredChat = useCallback(
     (notify: boolean, expiryMinutes = chatExpiryMinutes) => {
-      setMessages([]);
-      conversationIdRef.current = crypto.randomUUID();
-      lastActivityAtRef.current = null;
-      setIncludeScreenshot(screenshotEnabled && screenshotDefault);
+      resetChatSession();
       if (notify && expiryMinutes > 0) {
         toaster.toast({
           title: "Chat cleared",
@@ -244,7 +253,7 @@ export function ChatTab() {
         });
       }
     },
-    [chatExpiryMinutes, screenshotDefault, screenshotEnabled]
+    [chatExpiryMinutes, resetChatSession]
   );
 
   useEffect(() => {
@@ -352,6 +361,19 @@ export function ChatTab() {
   }, [chatExpiryMinutes, messages.length, clearExpiredChat]);
 
   useEffect(() => {
+    const prev = prevGameAppIdRef.current;
+    if (prev === undefined) {
+      prevGameAppIdRef.current = game.app_id;
+      return;
+    }
+    if (prev === game.app_id) {
+      return;
+    }
+    prevGameAppIdRef.current = game.app_id;
+    resetChatSession();
+  }, [game.app_id, resetChatSession]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, busy]);
 
@@ -411,6 +433,7 @@ export function ChatTab() {
 
     const requestId = crypto.randomUUID();
     const assistantPlaceholderId = crypto.randomUUID();
+    const conversationIdAtStart = conversationIdRef.current;
     activeRequestIdRef.current = requestId;
 
     const assistantPlaceholder: ChatMessage = {
@@ -434,6 +457,9 @@ export function ChatTab() {
         priorHistory,
         requestId
       );
+      if (conversationIdRef.current !== conversationIdAtStart) {
+        return;
+      }
       setMessages((current) =>
         current.map((message) => {
           if (message.id === userMessage.id) {
@@ -456,6 +482,9 @@ export function ChatTab() {
       setIncludeScreenshot(screenshotOnFollowup);
       lastActivityAtRef.current = Date.now();
     } catch (error) {
+      if (conversationIdRef.current !== conversationIdAtStart) {
+        return;
+      }
       toaster.toast({
         title: "Ask failed",
         body: String(error),
