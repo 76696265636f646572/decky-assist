@@ -242,9 +242,9 @@ class Plugin:
             try:
                 if web_tools_enabled:
                     tool_registry = create_web_tool_registry(
-                    settings.get("searxng_base_url", ""),
-                    verify_ssl=bool(settings.get("verify_ssl", True)),
-                )
+                        settings.get("searxng_base_url", ""),
+                        verify_ssl=bool(settings.get("verify_ssl", True)),
+                    )
                     answer, reasoning = await asyncio.to_thread(
                         chat_completion_with_tools,
                         base_url,
@@ -259,7 +259,6 @@ class Plugin:
                         **provider_kwargs,
                         conversation_id=conversation_id,
                         history=history,
-                        on_chunk=on_chunk,
                         tool_status_label=tool_registry.status_label,
                     )
                 else:

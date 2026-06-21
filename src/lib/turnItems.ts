@@ -7,13 +7,39 @@ export function appendReasoningTurn(items: TurnItem[], delta: string): TurnItem[
 
   const last = items[items.length - 1];
   if (last?.kind === "reasoning") {
+    let nextDelta = delta;
+    if (delta.startsWith(last.text)) {
+      nextDelta = delta.slice(last.text.length);
+    } else if (last.text.endsWith(delta)) {
+      return items;
+    }
+    if (!nextDelta) {
+      return items;
+    }
     return [
       ...items.slice(0, -1),
       {
         ...last,
-        text: last.text + delta,
+        text: last.text + nextDelta,
       },
     ];
+  }
+
+  let nextDelta = delta;
+  const priorReasoning = reasoningFromTurnItems(items);
+  if (priorReasoning && delta.startsWith(priorReasoning)) {
+    nextDelta = delta.slice(priorReasoning.length);
+  } else {
+    const previousSegment = [...items]
+      .reverse()
+      .find((item): item is Extract<TurnItem, { kind: "reasoning" }> => item.kind === "reasoning");
+    if (previousSegment && delta === previousSegment.text) {
+      return items;
+    }
+  }
+
+  if (!nextDelta.trim()) {
+    return items;
   }
 
   return [
@@ -21,7 +47,7 @@ export function appendReasoningTurn(items: TurnItem[], delta: string): TurnItem[
     {
       kind: "reasoning",
       id: crypto.randomUUID(),
-      text: delta,
+      text: nextDelta,
     },
   ];
 }
