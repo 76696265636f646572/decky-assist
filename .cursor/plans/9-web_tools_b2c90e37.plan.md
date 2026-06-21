@@ -17,6 +17,12 @@ todos:
   - id: verify
     content: Add/adjust tests and run typecheck plus Python tests.
     status: completed
+  - id: follow-up-ui-timeline
+    content: TurnActivity timeline, thought duration labels, tool compact labels, scroll/link fixes, thought collapse on tool and final content.
+    status: completed
+  - id: follow-up-backend-ssl
+    content: verify_ssl for web tools, HTTPSHandler for web_fetch on Deck, stream fallback without duplicate on_chunk.
+    status: completed
 isProject: false
 ---
 
@@ -70,7 +76,7 @@ That event path will be extended rather than replaced.
   - Default DuckDuckGo Instant Answer API plus HTML fallback.
   - Optional SearXNG support when a configured SearXNG base URL is present.
   - Arguments: `query`, `num_results`, and optional `gaming_focus`.
-  - Tool status label: `Searching {query}`.
+  - Tool status label: `Searching for "{query}"` (UI also shows `Searched for "{query}"` when complete).
 - Implement `web_fetch` with SSRF protections:
   - Validate URL scheme and resolve host before fetching.
   - Block loopback, private, link-local, multicast, and unspecified addresses.
@@ -87,11 +93,11 @@ That event path will be extended rather than replaced.
 ## Frontend Plan
 
 - Extend [`src/types.ts`](src/types.ts) with `ToolCallStep` and tool stream event variants such as `tool_start`, `tool_result`, and possibly `tool_error`.
-- Add a new [`src/components/ToolActivityBlock.tsx`](src/components/ToolActivityBlock.tsx) modeled after [`src/components/ReasoningBlock.tsx`](src/components/ReasoningBlock.tsx): collapsible, compact by default, and safe to render while streaming.
+- Add a new [`src/components/TurnActivity.tsx`](src/components/TurnActivity.tsx) (replaces the initial `ToolActivityBlock` sketch): interleaved reasoning + tool timeline, collapsible per thought.
 - In [`src/components/ChatTab.tsx`](src/components/ChatTab.tsx):
   - Store tool steps on the streaming assistant message.
   - Render tool activity above assistant content and near reasoning.
-  - Display active web search as `Searching {query}` with a soft pulsing/glowing treatment, matching the requested ChatGPT-style feel without heavy animation.
+  - Display active web search as `Searching for "query"` with a soft pulsing/glowing treatment; hide tool result bodies in the panel.
   - Preserve existing final markdown rendering and reasoning collapse behavior.
 - Add settings controls in [`src/components/SettingsTab.tsx`](src/components/SettingsTab.tsx): enable web tools, optional SearXNG base URL, and a short help description.
 
@@ -182,3 +188,74 @@ Safe stdlib modules observed in this plugin context: `urllib`, `json`, `re`, `ht
 3. Deploy and check `journalctl -u plugin_loader` for `decky-assist loaded`.
 4. Confirm Settings tab loads and chat send/camera enable when provider is configured.
 5. Ensure [`deploy.sh`](deploy.sh) (or equivalent) copies every new backend directory.
+
+## Follow-up Changes (2026-06-21)
+
+### UI: Turn timeline replaces flat tool block
+
+- Removed [`src/components/ToolActivityBlock.tsx`](src/components/ToolActivityBlock.tsx) in favor of [`src/components/TurnActivity.tsx`](src/components/TurnActivity.tsx).
+- Added `TurnItem` union (`reasoning` | `tool`) in [`src/types.ts`](src/types.ts) and helpers in [`src/lib/turnItems.ts`](src/lib/turnItems.ts).
+- [`src/components/ChatTab.tsx`](src/components/ChatTab.tsx) builds an interleaved timeline: reasoning segments and tool steps in order, not one merged reasoning blob.
+- Stream handler uses `appendReasoningTurn`, `upsertToolTurn`, `collapseReasoningTurn`, and `toggleReasoningTurn`.
+
+### UI: Thought segments and labels
+
+- Each model reasoning round is a separate collapsible segment (not “Thinking 1 / 2”).
+- Labels use duration: **`Thought for 3s`** via [`src/lib/thoughtLabel.ts`](src/lib/thoughtLabel.ts).
+- Reasoning items track `startedAt` / `endedAt`; timer ticks live while the latest thought is streaming.
+- **Auto-collapse previous thought** when a new segment starts (`appendReasoningTurn`).
+- **Collapse all thoughts when a tool runs** (`upsertToolTurn` on new tool insert).
+- **Collapse all thoughts when final answer content starts** (`collapseReasoningTurn` on first `content` delta and on turn completion).
+- **Cumulative reasoning dedupe**: providers that resend prior reasoning text in later segments are stripped in `appendReasoningTurn`.
+
+### UI: Tool activity appearance
+
+- Compact tool rows for `web_search` and `web_fetch` — no Running/Done badge, no result body in the panel.
+- Labels in [`src/lib/toolLabels.ts`](src/lib/toolLabels.ts):
+  - Search: `Searching for "query"` → `Searched for "query"` (glow while running).
+  - Fetch: `Reading "hostname"` → `Read "hostname"`.
+- Backend status labels aligned in [`tools/web_search.py`](tools/web_search.py) and [`tools/web_fetch.py`](tools/web_fetch.py) (hostname only for fetch).
+
+### UI: Scroll and links
+
+- Auto-scroll only when streaming **content** changes (`buildMessageScrollKey` in [`src/components/ChatTab.tsx`](src/components/ChatTab.tsx)); toggling thoughts/activity no longer jumps to bottom.
+- Instant scroll while `busy`, smooth scroll when idle; scroll via message viewport ref.
+- Markdown links open in Steam’s external browser via [`src/lib/openExternalUrl.ts`](src/lib/openExternalUrl.ts) + `Navigation.NavigateToExternalWeb` from `@decky/ui` ([`src/components/MarkdownMessage.tsx`](src/components/MarkdownMessage.tsx)).
+
+### Backend: SSL and HTTP on Deck
+
+- **`verify_ssl` setting now applies to web tools**, not only LiteLLM ([`tools/http.py`](tools/http.py), [`tools/__init__.py`](tools/__init__.py), [`main.py`](main.py)).
+- `create_web_tool_registry(..., verify_ssl=...)` passes flag into `WebSearchTool` / `WebFetchTool`.
+- Settings fallback: if `main.py` is stale, registry reads `verify_ssl` from `/home/deck/homebrew/settings/decky-assist/settings.json`.
+- **`web_fetch` SSL on Deck**: do not pass `context=` to `OpenerDirector.open()` — use `HTTPSHandler` via `build_url_opener()` (Deck plugin Python raises `TypeError` otherwise).
+
+### Backend: DuckDuckGo and provider behavior
+
+- DuckDuckGo from Deck requires **browser User-Agent** and **POST** to `html.duckduckgo.com/html/` (GET returns bot/202 with empty useful body); lite fallback as last resort.
+- Stream failure fallback (`chat_completion_with_tools`) must **not** pass `on_chunk` — re-emitting tool/reasoning events duplicated the timeline.
+- Tool loop cap (`max_tool_rounds=4`): some models (e.g. `GPT-OSS:20B`) may loop tools without answering; on cap, prefer returning partial content if any (see [`lib/provider_client.py`](lib/provider_client.py)).
+- **`verify_ssl: false`** fixes LiteLLM self-signed certs; web tools previously still verified strictly → `URLError: CERTIFICATE_VERIFY_FAILED` in tool output until wired.
+
+### Deck deployment notes
+
+- Writable without sudo: `tools/`, `lib/`.
+- Root-owned on device: `main.py`, `dist/index.js` — full UI/backend fixes need `sudo cp` + `sudo systemctl restart plugin_loader`.
+- Stale files seen on Deck (not in repo): `tools/http_utils.py`, `tools/game_guide.py` — safe to ignore if not imported; current code uses [`tools/http.py`](tools/http.py).
+- Smoke test web tools on Deck: `python3 -c "from tools import create_web_tool_registry; ..."` from plugin dir with `verify_ssl=False` if using local HTTPS SearXNG.
+
+### Updated file map (beyond original plan)
+
+| Area | Files |
+|------|--------|
+| Tool HTTP/SSL | [`tools/http.py`](tools/http.py) |
+| Turn timeline | [`src/lib/turnItems.ts`](src/lib/turnItems.ts), [`src/components/TurnActivity.tsx`](src/components/TurnActivity.tsx) |
+| Thought labels | [`src/lib/thoughtLabel.ts`](src/lib/thoughtLabel.ts) |
+| Tool labels | [`src/lib/toolLabels.ts`](src/lib/toolLabels.ts) |
+| External links | [`src/lib/openExternalUrl.ts`](src/lib/openExternalUrl.ts) |
+| Markdown | [`src/components/MarkdownMessage.tsx`](src/components/MarkdownMessage.tsx) |
+
+### Verification additions
+
+- Python: `verify_ssl` helper, web search POST fallback, SSRF, tool loop parsing (36 tests in [`tests/test_provider.py`](tests/test_provider.py)).
+- Deck: `WebSearchTool().execute(...)` returns DuckDuckGo results; `web_fetch` to `https://example.com` after `HTTPSHandler` fix.
+- UI: multi-thought turn with tool steps; no duplicate thoughts after stream fallback; link click opens external browser; thought collapse on tool/content; scroll stable when expanding thoughts after completion.
