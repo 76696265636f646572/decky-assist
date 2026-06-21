@@ -3,6 +3,7 @@ import { TextField } from "@decky/ui";
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -13,6 +14,7 @@ import { askAssistant, getSettings } from "../api";
 import { useGameContext } from "../hooks/useGameContext";
 import { useSettingsVersion } from "../hooks/useSettingsVersion";
 import { MarkdownMessage } from "./MarkdownMessage";
+import { getGameIconUrl } from "../lib/getGameIconUrl";
 import type { ChatMessage, PluginSettings } from "../types";
 
 const chatShell: CSSProperties = {
@@ -24,9 +26,22 @@ const chatShell: CSSProperties = {
 
 const gameStrip: CSSProperties = {
   flexShrink: 0,
+  display: "flex",
+  alignItems: "center",
+  gap: "10px",
   padding: "10px 14px",
   borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
   background: "rgba(0, 0, 0, 0.15)",
+  minWidth: 0,
+};
+
+const gameStripContext: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+  minWidth: 0,
+  fontSize: "0.92em",
+  opacity: 0.9,
 };
 
 const messageViewport: CSSProperties = {
@@ -179,6 +194,7 @@ function TypingBubble() {
 
 export function ChatTab() {
   const game = useGameContext();
+  const gameIconUrl = useMemo(() => getGameIconUrl(game.app_id), [game.app_id]);
   const settingsVersion = useSettingsVersion();
   const [question, setQuestion] = useState("");
   const [includeScreenshot, setIncludeScreenshot] = useState(false);
@@ -382,12 +398,26 @@ export function ChatTab() {
   return (
     <div style={chatShell}>
       <div style={gameStrip}>
-        <strong>{game.title}</strong>
-        {game.app_id ? (
-          <div style={{ fontSize: "0.85em", opacity: 0.7, marginTop: "2px" }}>
-            Steam app ID: {game.app_id}
-          </div>
-        ) : null}
+        <div style={gameStripContext}>
+          {gameIconUrl ? (
+            <img
+              src={gameIconUrl}
+              alt=""
+              width={20}
+              height={20}
+              style={{ borderRadius: "4px", flexShrink: 0 }}
+            />
+          ) : null}
+          <span
+            style={{
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {game.title}
+          </span>
+        </div>
       </div>
 
       <div style={messageViewport}>
