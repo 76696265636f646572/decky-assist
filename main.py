@@ -198,7 +198,10 @@ class Plugin:
 
         try:
             if web_tools_enabled:
-                tool_registry = create_web_tool_registry(settings.get("searxng_base_url", ""))
+                tool_registry = create_web_tool_registry(
+                    settings.get("searxng_base_url", ""),
+                    verify_ssl=bool(settings.get("verify_ssl", True)),
+                )
                 answer, reasoning = await asyncio.to_thread(
                     stream_chat_completion_with_tools,
                     base_url,
@@ -238,7 +241,10 @@ class Plugin:
             )
             try:
                 if web_tools_enabled:
-                    tool_registry = create_web_tool_registry(settings.get("searxng_base_url", ""))
+                    tool_registry = create_web_tool_registry(
+                    settings.get("searxng_base_url", ""),
+                    verify_ssl=bool(settings.get("verify_ssl", True)),
+                )
                     answer, reasoning = await asyncio.to_thread(
                         chat_completion_with_tools,
                         base_url,

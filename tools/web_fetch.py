@@ -12,12 +12,10 @@ from typing import Any
 
 from .base import BaseTool, ToolMetadata, ToolParameter
 
+from .http import USER_AGENT, ssl_context
+
 MAX_FETCH_BYTES = 600_000
 MAX_OUTPUT_CHARS = 4_000
-USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-)
 
 
 class FetchSafetyError(ValueError):
@@ -91,7 +89,7 @@ def _html_to_readable_text(body: str) -> tuple[str, str]:
     return title, "\n".join(line for line in lines if line)
 
 
-def _fetch_url(url: str, timeout: int = 15) -> tuple[str, str]:
+def _fetch_url(url: str, *, verify_ssl: bool = True, timeout: int = 15) -> tuple[str, str]:
     request = urllib.request.Request(
         url,
         headers={
@@ -100,7 +98,11 @@ def _fetch_url(url: str, timeout: int = 15) -> tuple[str, str]:
         },
     )
     opener = urllib.request.build_opener(SafeRedirectHandler)
-    with opener.open(request, timeout=timeout) as response:
+    with opener.open(
+        request,
+        timeout=timeout,
+        context=ssl_context(verify_ssl),
+    ) as response:
         content_type = response.headers.get("Content-Type", "")
         body = response.read(MAX_FETCH_BYTES + 1)
     if len(body) > MAX_FETCH_BYTES:
@@ -136,6 +138,9 @@ class WebFetchTool(BaseTool):
         ToolParameter("extract", "string", "Optional keyword to focus the extracted page text."),
     ]
 
+    def __init__(self, *, verify_ssl: bool = True):
+        self.verify_ssl = verify_ssl
+
     def status_label(self, arguments: dict[str, Any]) -> str:
         url = str(arguments.get("url") or "").strip()
         host = urllib.parse.urlparse(url).netloc if url else ""
@@ -147,7 +152,7 @@ class WebFetchTool(BaseTool):
             return "URL is required."
 
         _validate_public_url(url)
-        content_type, body = _fetch_url(url)
+        content_type, body = _fetch_url(url, verify_ssl=self.verify_ssl)
         if "html" in content_type.lower() or "<html" in body[:500].lower():
             title, text = _html_to_readable_text(body)
         else:

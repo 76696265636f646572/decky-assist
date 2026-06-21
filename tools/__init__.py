@@ -2,15 +2,49 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from .base import BaseTool, ToolParameter, ToolMetadata, ToolRegistry
 from .web_fetch import WebFetchTool
 from .web_search import WebSearchTool
 
+_SETTINGS_PATHS = (
+    Path("/home/deck/homebrew/settings/decky-assist/settings.json"),
+    Path.home() / "homebrew/settings/decky-assist/settings.json",
+)
 
-def create_web_tool_registry(searxng_base_url: str | None = None) -> ToolRegistry:
+
+def _load_saved_settings() -> dict:
+    for path in _SETTINGS_PATHS:
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        settings = data.get("settings", data)
+        if isinstance(settings, dict):
+            return settings
+    return {}
+
+
+def create_web_tool_registry(
+    searxng_base_url: str | None = None,
+    *,
+    verify_ssl: bool | None = None,
+) -> ToolRegistry:
+    saved = _load_saved_settings()
+    if searxng_base_url is None:
+        searxng_base_url = saved.get("searxng_base_url", "")
+    if verify_ssl is None:
+        verify_ssl = bool(saved.get("verify_ssl", True))
+
     registry = ToolRegistry()
-    registry.register(WebSearchTool(searxng_base_url=searxng_base_url))
-    registry.register(WebFetchTool())
+    registry.register(
+        WebSearchTool(searxng_base_url=searxng_base_url, verify_ssl=verify_ssl)
+    )
+    registry.register(WebFetchTool(verify_ssl=verify_ssl))
     return registry
 
 

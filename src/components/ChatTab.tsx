@@ -15,9 +15,17 @@ import { useGameContext } from "../hooks/useGameContext";
 import { useSettingsVersion } from "../hooks/useSettingsVersion";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { ReasoningBlock } from "./ReasoningBlock";
-import { ToolActivityBlock } from "./ToolActivityBlock";
+import { TurnActivity } from "./TurnActivity";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
-import type { AssistantStreamEvent, ChatMessage, PluginSettings } from "../types";
+import {
+  appendReasoningTurn,
+  hasTurnActivity,
+  legacyTurnItems,
+  reasoningFromTurnItems,
+  toolCallsFromTurnItems,
+  upsertToolTurn,
+} from "../lib/turnItems";
+import type { AssistantStreamEvent, ChatMessage, PluginSettings, ToolCallStep } from "../types";
 
 const chatShell: CSSProperties = {
   display: "flex",
@@ -157,21 +165,22 @@ interface ChatBubbleProps {
   message: ChatMessage;
   showReasoning: boolean;
   onToggleReasoning: (messageId: string) => void;
-  onToggleToolCalls: (messageId: string) => void;
 }
 
 function ChatBubble({
   message,
   showReasoning,
   onToggleReasoning,
-  onToggleToolCalls,
 }: ChatBubbleProps) {
   const isUser = message.role === "user";
   const showScreenshotIcon = isUser && Boolean(message.usedScreenshot);
   const isStreaming = Boolean(message.isStreaming);
   const hasContent = Boolean(message.content);
-  const hasReasoning = Boolean(message.reasoning?.trim());
-  const hasToolCalls = Boolean(message.toolCalls?.length);
+  const turnItems =
+    message.turnItems ??
+    legacyTurnItems(message.reasoning, message.toolCalls);
+  const hasActivity = hasTurnActivity(turnItems);
+  const hasReasoning = Boolean(message.reasoning?.trim()) || hasActivity;
 
   return (
     <div style={bubbleRow(isUser)}>
@@ -186,26 +195,30 @@ function ChatBubble({
           <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
         ) : (
           <>
-            <ReasoningBlock
-              reasoning={message.reasoning ?? ""}
-              expanded={message.reasoningExpanded ?? false}
-              isStreaming={isStreaming}
-              showReasoning={showReasoning}
-              onToggle={() => onToggleReasoning(message.id)}
-            />
-            <ToolActivityBlock
-              toolCalls={message.toolCalls ?? []}
-              expanded={message.toolCallsExpanded ?? false}
-              isStreaming={isStreaming}
-              onToggle={() => onToggleToolCalls(message.id)}
-            />
+            {hasActivity ? (
+              <TurnActivity
+                items={turnItems}
+                expanded={message.reasoningExpanded ?? false}
+                isStreaming={isStreaming}
+                showReasoning={showReasoning}
+                onToggle={() => onToggleReasoning(message.id)}
+              />
+            ) : (
+              <ReasoningBlock
+                reasoning={message.reasoning ?? ""}
+                expanded={message.reasoningExpanded ?? false}
+                isStreaming={isStreaming}
+                showReasoning={showReasoning}
+                onToggle={() => onToggleReasoning(message.id)}
+              />
+            )}
             {hasContent ? (
               isStreaming ? (
                 <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
               ) : (
                 <MarkdownMessage content={message.content} />
               )
-            ) : isStreaming && !hasReasoning && !hasToolCalls ? (
+            ) : isStreaming && !hasReasoning ? (
               <div style={{ opacity: 0.85 }}>
                 Thinking
                 <span style={typingDots} aria-hidden="true">
@@ -288,16 +301,6 @@ export function ChatTab() {
     );
   }, []);
 
-  const onToggleToolCalls = useCallback((messageId: string) => {
-    setMessages((current) =>
-      current.map((message) =>
-        message.id === messageId
-          ? { ...message, toolCallsExpanded: !message.toolCallsExpanded }
-          : message
-      )
-    );
-  }, []);
-
   useEffect(() => {
     const handler = (event: AssistantStreamEvent) => {
       const requestId = activeRequestIdRef.current;
@@ -310,61 +313,61 @@ export function ChatTab() {
           if (!message.isStreaming) {
             return message;
           }
+
+          const turnItems = message.turnItems ?? [];
+
           if (event.type === "reasoning") {
             if (!showReasoningRef.current) {
               return message;
             }
+            const nextTurnItems = appendReasoningTurn(turnItems, event.delta ?? "");
             return {
               ...message,
-              reasoning: (message.reasoning ?? "") + event.delta,
+              turnItems: nextTurnItems,
+              reasoning: reasoningFromTurnItems(nextTurnItems),
+              toolCalls: toolCallsFromTurnItems(nextTurnItems),
               reasoningExpanded: true,
             };
           }
+
           if (event.type === "tool_start") {
             const toolCallId = event.id ?? `${event.name ?? "tool"}-${message.toolCalls?.length ?? 0}`;
-            const nextToolCall = {
+            const nextToolCall: ToolCallStep = {
               id: toolCallId,
               name: event.name ?? "tool",
               label: event.label ?? event.name ?? "Using tool",
               input: event.input,
-              status: "running" as const,
+              status: "running",
             };
-            const existing = message.toolCalls ?? [];
-            const hasExisting = existing.some((toolCall) => toolCall.id === toolCallId);
+            const nextTurnItems = upsertToolTurn(turnItems, nextToolCall);
             return {
               ...message,
-              toolCalls: hasExisting
-                ? existing.map((toolCall) =>
-                    toolCall.id === toolCallId ? { ...toolCall, ...nextToolCall } : toolCall
-                  )
-                : [...existing, nextToolCall],
-              toolCallsExpanded: true,
-              reasoningExpanded: false,
+              turnItems: nextTurnItems,
+              toolCalls: toolCallsFromTurnItems(nextTurnItems),
+              reasoningExpanded: true,
             };
           }
+
           if (event.type === "tool_result") {
             const toolCallId = event.id ?? `${event.name ?? "tool"}-${message.toolCalls?.length ?? 0}`;
-            const completedToolCall = {
+            const completedToolCall: ToolCallStep = {
               id: toolCallId,
               name: event.name ?? "tool",
               label: event.label ?? event.name ?? "Using tool",
               input: event.input,
               output: event.output,
               isError: Boolean(event.is_error),
-              status: "complete" as const,
+              status: "complete",
             };
-            const existing = message.toolCalls ?? [];
-            const hasExisting = existing.some((toolCall) => toolCall.id === toolCallId);
+            const nextTurnItems = upsertToolTurn(turnItems, completedToolCall);
             return {
               ...message,
-              toolCalls: hasExisting
-                ? existing.map((toolCall) =>
-                    toolCall.id === toolCallId ? { ...toolCall, ...completedToolCall } : toolCall
-                  )
-                : [...existing, completedToolCall],
-              toolCallsExpanded: message.isStreaming ? true : message.toolCallsExpanded,
+              turnItems: nextTurnItems,
+              toolCalls: toolCallsFromTurnItems(nextTurnItems),
+              reasoningExpanded: true,
             };
           }
+
           return {
             ...message,
             content: message.content + (event.delta ?? ""),
@@ -512,8 +515,8 @@ export function ChatTab() {
       reasoning: "",
       isStreaming: true,
       reasoningExpanded: true,
+      turnItems: [],
       toolCalls: [],
-      toolCallsExpanded: false,
     };
 
     setMessages((current) => [...current, userMessage, assistantPlaceholder]);
@@ -537,15 +540,28 @@ export function ChatTab() {
             return { ...message, usedScreenshot: result.used_screenshot };
           }
           if (message.id === assistantPlaceholderId) {
+            const preservedTurnItems =
+              message.turnItems && hasTurnActivity(message.turnItems)
+                ? message.turnItems
+                : showReasoningRef.current && result.reasoning
+                  ? legacyTurnItems(result.reasoning, message.toolCalls)
+                  : undefined;
             const reasoning =
-              showReasoningRef.current && result.reasoning ? result.reasoning : undefined;
+              showReasoningRef.current && preservedTurnItems
+                ? reasoningFromTurnItems(preservedTurnItems)
+                : showReasoningRef.current && result.reasoning
+                  ? result.reasoning
+                  : undefined;
             return {
               ...message,
               content: result.answer,
               reasoning,
+              turnItems: preservedTurnItems,
+              toolCalls: preservedTurnItems
+                ? toolCallsFromTurnItems(preservedTurnItems)
+                : message.toolCalls,
               isStreaming: false,
               reasoningExpanded: false,
-              toolCallsExpanded: false,
             };
           }
           return message;
@@ -637,7 +653,6 @@ export function ChatTab() {
                 message={message}
                 showReasoning={showReasoning}
                 onToggleReasoning={onToggleReasoning}
-                onToggleToolCalls={onToggleToolCalls}
               />
             ))}
           </>

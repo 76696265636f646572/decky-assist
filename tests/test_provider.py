@@ -495,7 +495,7 @@ def test_web_search_uses_configured_searxng(mock_request):
 def test_web_search_duckduckgo_uses_post_html_fallback(mock_request):
     from tools.web_search import WebSearchTool
 
-    def fake_request(url, *, method="GET", data=None, headers=None, timeout=10):
+    def fake_request(url, *, method="GET", data=None, headers=None, timeout=10, verify_ssl=True):
         if "api.duckduckgo.com" in url:
             return json.dumps({"AbstractText": "", "RelatedTopics": []})
         if method == "POST" and "html.duckduckgo.com/html/" in url:
@@ -521,3 +521,19 @@ def test_web_fetch_blocks_loopback_urls():
 
     with pytest.raises(FetchSafetyError):
         _validate_public_url("http://127.0.0.1:8080")
+
+
+def test_web_tools_honor_verify_ssl_setting():
+    import ssl
+
+    from tools.http import ssl_context
+    from tools.web_search import WebSearchTool
+
+    context = ssl_context(False)
+    assert context is not None
+    assert context.verify_mode == ssl.CERT_NONE
+    assert context.check_hostname is False
+    assert ssl_context(True) is None
+
+    tool = WebSearchTool(verify_ssl=False)
+    assert tool.verify_ssl is False

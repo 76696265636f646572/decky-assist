@@ -36,7 +36,19 @@ export interface ChatMessage {
   reasoningExpanded?: boolean;
   toolCalls?: ToolCallStep[];
   toolCallsExpanded?: boolean;
+  turnItems?: TurnItem[];
 }
+
+export type TurnItem =
+  | {
+      kind: "reasoning";
+      id: string;
+      text: string;
+    }
+  | {
+      kind: "tool";
+      step: ToolCallStep;
+    };
 
 export interface AskAssistantResult {
   answer: string;

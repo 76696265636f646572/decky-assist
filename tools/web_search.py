@@ -6,16 +6,12 @@ import html
 import json
 import re
 import urllib.parse
-import urllib.request
 from typing import Any
 
 from .base import BaseTool, ToolMetadata, ToolParameter
+from .http import request_text
 
 MAX_RESULTS = 8
-USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-)
 
 
 def _clean_text(value: str) -> str:
@@ -30,16 +26,16 @@ def _request(
     data: bytes | None = None,
     headers: dict[str, str] | None = None,
     timeout: int = 10,
+    verify_ssl: bool = True,
 ) -> str:
-    request_headers = {
-        "Accept": "application/json,text/html;q=0.9,*/*;q=0.8",
-        "User-Agent": USER_AGENT,
-    }
-    if headers:
-        request_headers.update(headers)
-    request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read().decode("utf-8", errors="replace")
+    return request_text(
+        url,
+        method=method,
+        data=data,
+        headers=headers,
+        timeout=timeout,
+        verify_ssl=verify_ssl,
+    )
 
 
 def _format_results(results: list[dict[str, str]], source: str) -> str:
@@ -164,8 +160,14 @@ class WebSearchTool(BaseTool):
         ToolParameter("gaming_focus", "boolean", "Append gaming context to the query.", default=False),
     ]
 
-    def __init__(self, searxng_base_url: str | None = None):
+    def __init__(
+        self,
+        searxng_base_url: str | None = None,
+        *,
+        verify_ssl: bool = True,
+    ):
         self.searxng_base_url = (searxng_base_url or "").strip().rstrip("/")
+        self.verify_ssl = verify_ssl
 
     def status_label(self, arguments: dict[str, Any]) -> str:
         query = str(arguments.get("query") or "").strip()
@@ -204,7 +206,10 @@ class WebSearchTool(BaseTool):
                 "safesearch": 1,
             }
         )
-        body = _request(f"{self.searxng_base_url}/search?{params}")
+        body = _request(
+            f"{self.searxng_base_url}/search?{params}",
+            verify_ssl=self.verify_ssl,
+        )
         payload = json.loads(body)
         if not isinstance(payload, dict):
             return "No web results found from SearXNG."
@@ -220,7 +225,10 @@ class WebSearchTool(BaseTool):
             }
         )
         try:
-            body = _request(f"https://api.duckduckgo.com/?{params}")
+            body = _request(
+                f"https://api.duckduckgo.com/?{params}",
+                verify_ssl=self.verify_ssl,
+            )
             payload = json.loads(body)
             if isinstance(payload, dict):
                 results = _parse_duckduckgo_instant(payload, limit)
@@ -236,6 +244,7 @@ class WebSearchTool(BaseTool):
                 method="POST",
                 data=form_data,
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
+                verify_ssl=self.verify_ssl,
             )
             results = _parse_duckduckgo_html(body, limit)
             if results:
@@ -244,5 +253,8 @@ class WebSearchTool(BaseTool):
             pass
 
         lite_params = urllib.parse.urlencode({"q": query})
-        body = _request(f"https://lite.duckduckgo.com/lite/?{lite_params}")
+        body = _request(
+            f"https://lite.duckduckgo.com/lite/?{lite_params}",
+            verify_ssl=self.verify_ssl,
+        )
         return _format_results(_parse_duckduckgo_lite(body, limit), "DuckDuckGo Lite")
