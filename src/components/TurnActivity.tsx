@@ -1,6 +1,7 @@
 import { FaChevronDown, FaChevronRight } from "react-icons/fa";
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { shouldShowToolOutput, isCompactToolStep, toolStepDisplayLabel } from "../lib/toolLabels";
+import { thoughtDisplayLabel } from "../lib/thoughtLabel";
 import type { TurnItem } from "../types";
 
 const sectionHeader: CSSProperties = {
@@ -51,13 +52,6 @@ interface TurnActivityProps {
   onToggleThought: (thoughtId: string) => void;
 }
 
-function thoughtLabel(index: number, total: number): string {
-  if (total <= 1) {
-    return "Thinking";
-  }
-  return `Thinking ${index + 1}`;
-}
-
 function isThoughtExpanded(
   item: Extract<TurnItem, { kind: "reasoning" }>,
   isLatestThought: boolean
@@ -93,6 +87,21 @@ export function TurnActivity({
 
   const showDetails = expanded || isStreaming;
   const latestThoughtId = reasoningItems[reasoningItems.length - 1]?.id;
+  const hasActiveThought = Boolean(
+    isStreaming &&
+      latestThoughtId &&
+      reasoningItems.some((item) => item.id === latestThoughtId && !item.endedAt)
+  );
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!hasActiveThought) {
+      return;
+    }
+    setNow(Date.now());
+    const intervalId = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(intervalId);
+  }, [hasActiveThought]);
 
   return (
     <div>
@@ -129,9 +138,13 @@ export function TurnActivity({
               if (!item.text.trim()) {
                 return null;
               }
-              const thoughtIndex = reasoningItems.findIndex((entry) => entry.id === item.id);
               const isLatestThought = item.id === latestThoughtId;
               const thoughtExpanded = isThoughtExpanded(item, isLatestThought);
+              const label = thoughtDisplayLabel(item, {
+                isLatestThought,
+                isStreaming,
+                now,
+              });
               return (
                 <div key={item.id}>
                   <button
@@ -152,7 +165,7 @@ export function TurnActivity({
                     aria-expanded={thoughtExpanded}
                   >
                     {thoughtExpanded ? <FaChevronDown size={10} /> : <FaChevronRight size={10} />}
-                    <span>{thoughtLabel(thoughtIndex, reasoningItems.length)}</span>
+                    <span>{label}</span>
                   </button>
                   {thoughtExpanded ? <div style={thoughtBody}>{item.text}</div> : null}
                 </div>

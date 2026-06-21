@@ -1,7 +1,16 @@
 import type { ToolCallStep, TurnItem } from "../types";
 
+function finalizeOpenReasoningItems(items: TurnItem[], endedAt = Date.now()): TurnItem[] {
+  return items.map((item) => {
+    if (item.kind === "reasoning" && item.startedAt && !item.endedAt) {
+      return { ...item, endedAt };
+    }
+    return item;
+  });
+}
+
 function collapseReasoningItems(items: TurnItem[]): TurnItem[] {
-  return items.map((item) =>
+  return finalizeOpenReasoningItems(items).map((item) =>
     item.kind === "reasoning" ? { ...item, expanded: false } : item
   );
 }
@@ -32,6 +41,7 @@ export function appendReasoningTurn(items: TurnItem[], delta: string): TurnItem[
         ...last,
         text: last.text + nextDelta,
         expanded: last.expanded ?? true,
+        startedAt: last.startedAt ?? Date.now(),
       },
     ];
   }
@@ -60,6 +70,7 @@ export function appendReasoningTurn(items: TurnItem[], delta: string): TurnItem[
       id: crypto.randomUUID(),
       text: nextDelta,
       expanded: true,
+      startedAt: Date.now(),
     },
   ];
 }

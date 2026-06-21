@@ -45,6 +45,8 @@ export type TurnItem =
       id: string;
       text: string;
       expanded?: boolean;
+      startedAt?: number;
+      endedAt?: number;
     }
   | {
       kind: "tool";
