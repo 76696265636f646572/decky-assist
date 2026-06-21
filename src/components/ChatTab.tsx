@@ -30,6 +30,7 @@ const gameStrip: CSSProperties = {
   alignItems: "center",
   gap: "10px",
   padding: "10px 14px",
+  borderTop: "1px solid rgba(255, 255, 255, 0.08)",
   borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
   background: "rgba(0, 0, 0, 0.15)",
   minWidth: 0,
