@@ -1,5 +1,6 @@
 import { FaChevronDown, FaChevronRight } from "react-icons/fa";
 import type { CSSProperties } from "react";
+import { shouldShowToolOutput, isCompactToolStep, toolStepDisplayLabel } from "../lib/toolLabels";
 import type { TurnItem } from "../types";
 
 const sectionHeader: CSSProperties = {
@@ -47,6 +48,7 @@ interface TurnActivityProps {
   isStreaming: boolean;
   showReasoning: boolean;
   onToggle: () => void;
+  onToggleThought: (thoughtId: string) => void;
 }
 
 function thoughtLabel(index: number, total: number): string {
@@ -56,12 +58,26 @@ function thoughtLabel(index: number, total: number): string {
   return `Thinking ${index + 1}`;
 }
 
+function isThoughtExpanded(
+  item: Extract<TurnItem, { kind: "reasoning" }>,
+  isLatestThought: boolean
+): boolean {
+  if (item.expanded === false) {
+    return false;
+  }
+  if (item.expanded === true) {
+    return true;
+  }
+  return isLatestThought;
+}
+
 export function TurnActivity({
   items,
   expanded,
   isStreaming,
   showReasoning,
   onToggle,
+  onToggleThought,
 }: TurnActivityProps) {
   const reasoningItems = items.filter(
     (item): item is Extract<TurnItem, { kind: "reasoning" }> =>
@@ -76,6 +92,7 @@ export function TurnActivity({
   }
 
   const showDetails = expanded || isStreaming;
+  const latestThoughtId = reasoningItems[reasoningItems.length - 1]?.id;
 
   return (
     <div>
@@ -113,17 +130,38 @@ export function TurnActivity({
                 return null;
               }
               const thoughtIndex = reasoningItems.findIndex((entry) => entry.id === item.id);
+              const isLatestThought = item.id === latestThoughtId;
+              const thoughtExpanded = isThoughtExpanded(item, isLatestThought);
               return (
                 <div key={item.id}>
-                  <div style={{ ...sectionHeader, marginBottom: "4px", opacity: 0.65 }}>
-                    {thoughtLabel(thoughtIndex, reasoningItems.length)}
-                  </div>
-                  <div style={thoughtBody}>{item.text}</div>
+                  <button
+                    type="button"
+                    onClick={() => onToggleThought(item.id)}
+                    style={{
+                      ...sectionHeader,
+                      marginBottom: thoughtExpanded ? "4px" : "8px",
+                      opacity: 0.65,
+                      border: "none",
+                      background: "transparent",
+                      color: "inherit",
+                      padding: 0,
+                      cursor: "pointer",
+                      width: "100%",
+                      textAlign: "left",
+                    }}
+                    aria-expanded={thoughtExpanded}
+                  >
+                    {thoughtExpanded ? <FaChevronDown size={10} /> : <FaChevronRight size={10} />}
+                    <span>{thoughtLabel(thoughtIndex, reasoningItems.length)}</span>
+                  </button>
+                  {thoughtExpanded ? <div style={thoughtBody}>{item.text}</div> : null}
                 </div>
               );
             }
 
             const running = item.step.status === "running";
+            const displayLabel = toolStepDisplayLabel(item.step);
+            const showOutput = shouldShowToolOutput(item.step) && item.step.output;
             return (
               <div key={item.step.id} style={toolRow}>
                 <div
@@ -131,17 +169,19 @@ export function TurnActivity({
                     display: "flex",
                     justifyContent: "space-between",
                     gap: "10px",
-                    marginBottom: item.step.output ? "4px" : 0,
+                    marginBottom: showOutput ? "4px" : 0,
                   }}
                 >
                   <span style={running && isStreaming ? activeLabel : undefined}>
-                    {item.step.label}
+                    {displayLabel}
                   </span>
-                  <span style={{ opacity: 0.65 }}>
-                    {running ? "Running" : item.step.isError ? "Failed" : "Done"}
-                  </span>
+                  {isCompactToolStep(item.step) ? null : (
+                    <span style={{ opacity: 0.65 }}>
+                      {running ? "Running" : item.step.isError ? "Failed" : "Done"}
+                    </span>
+                  )}
                 </div>
-                {item.step.output ? (
+                {showOutput ? (
                   <div style={{ opacity: 0.75, whiteSpace: "pre-wrap" }}>{item.step.output}</div>
                 ) : null}
               </div>

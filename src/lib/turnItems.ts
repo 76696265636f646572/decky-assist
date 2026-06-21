@@ -1,5 +1,11 @@
 import type { ToolCallStep, TurnItem } from "../types";
 
+function collapseReasoningItems(items: TurnItem[]): TurnItem[] {
+  return items.map((item) =>
+    item.kind === "reasoning" ? { ...item, expanded: false } : item
+  );
+}
+
 export function appendReasoningTurn(items: TurnItem[], delta: string): TurnItem[] {
   if (!delta) {
     return items;
@@ -21,6 +27,7 @@ export function appendReasoningTurn(items: TurnItem[], delta: string): TurnItem[
       {
         ...last,
         text: last.text + nextDelta,
+        expanded: last.expanded ?? true,
       },
     ];
   }
@@ -43,13 +50,24 @@ export function appendReasoningTurn(items: TurnItem[], delta: string): TurnItem[
   }
 
   return [
-    ...items,
+    ...collapseReasoningItems(items),
     {
       kind: "reasoning",
       id: crypto.randomUUID(),
       text: nextDelta,
+      expanded: true,
     },
   ];
+}
+
+export function toggleReasoningTurn(items: TurnItem[], thoughtId: string): TurnItem[] {
+  return items.map((item) => {
+    if (item.kind !== "reasoning" || item.id !== thoughtId) {
+      return item;
+    }
+    const expanded = item.expanded ?? true;
+    return { ...item, expanded: !expanded };
+  });
 }
 
 export function upsertToolTurn(items: TurnItem[], step: ToolCallStep): TurnItem[] {
@@ -93,6 +111,7 @@ export function legacyTurnItems(reasoning?: string, toolCalls?: ToolCallStep[]):
       kind: "reasoning",
       id: crypto.randomUUID(),
       text: reasoning,
+      expanded: true,
     });
   }
   for (const step of toolCalls ?? []) {

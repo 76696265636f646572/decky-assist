@@ -22,6 +22,7 @@ import {
   hasTurnActivity,
   legacyTurnItems,
   reasoningFromTurnItems,
+  toggleReasoningTurn,
   toolCallsFromTurnItems,
   upsertToolTurn,
 } from "../lib/turnItems";
@@ -165,12 +166,14 @@ interface ChatBubbleProps {
   message: ChatMessage;
   showReasoning: boolean;
   onToggleReasoning: (messageId: string) => void;
+  onToggleThought: (messageId: string, thoughtId: string) => void;
 }
 
 function ChatBubble({
   message,
   showReasoning,
   onToggleReasoning,
+  onToggleThought,
 }: ChatBubbleProps) {
   const isUser = message.role === "user";
   const showScreenshotIcon = isUser && Boolean(message.usedScreenshot);
@@ -202,6 +205,7 @@ function ChatBubble({
                 isStreaming={isStreaming}
                 showReasoning={showReasoning}
                 onToggle={() => onToggleReasoning(message.id)}
+                onToggleThought={(thoughtId) => onToggleThought(message.id, thoughtId)}
               />
             ) : (
               <ReasoningBlock
@@ -298,6 +302,21 @@ export function ChatTab() {
           ? { ...message, reasoningExpanded: !message.reasoningExpanded }
           : message
       )
+    );
+  }, []);
+
+  const onToggleThought = useCallback((messageId: string, thoughtId: string) => {
+    setMessages((current) =>
+      current.map((message) => {
+        if (message.id !== messageId) {
+          return message;
+        }
+        const turnItems = message.turnItems ?? [];
+        return {
+          ...message,
+          turnItems: toggleReasoningTurn(turnItems, thoughtId),
+        };
+      })
     );
   }, []);
 
@@ -653,6 +672,7 @@ export function ChatTab() {
                 message={message}
                 showReasoning={showReasoning}
                 onToggleReasoning={onToggleReasoning}
+                onToggleThought={onToggleThought}
               />
             ))}
           </>

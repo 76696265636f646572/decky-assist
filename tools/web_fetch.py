@@ -12,7 +12,7 @@ from typing import Any
 
 from .base import BaseTool, ToolMetadata, ToolParameter
 
-from .http import USER_AGENT, ssl_context
+from .http import USER_AGENT, build_url_opener
 
 MAX_FETCH_BYTES = 600_000
 MAX_OUTPUT_CHARS = 4_000
@@ -97,12 +97,8 @@ def _fetch_url(url: str, *, verify_ssl: bool = True, timeout: int = 15) -> tuple
             "User-Agent": USER_AGENT,
         },
     )
-    opener = urllib.request.build_opener(SafeRedirectHandler)
-    with opener.open(
-        request,
-        timeout=timeout,
-        context=ssl_context(verify_ssl),
-    ) as response:
+    opener = build_url_opener(SafeRedirectHandler(), verify_ssl=verify_ssl)
+    with opener.open(request, timeout=timeout) as response:
         content_type = response.headers.get("Content-Type", "")
         body = response.read(MAX_FETCH_BYTES + 1)
     if len(body) > MAX_FETCH_BYTES:
@@ -144,7 +140,9 @@ class WebFetchTool(BaseTool):
     def status_label(self, arguments: dict[str, Any]) -> str:
         url = str(arguments.get("url") or "").strip()
         host = urllib.parse.urlparse(url).netloc if url else ""
-        return f"Reading {host}" if host else "Reading page"
+        if host:
+            return f'Reading "{host}"'
+        return "Reading page"
 
     def execute(self, arguments: dict[str, Any]) -> str:
         url = str(arguments.get("url") or "").strip()

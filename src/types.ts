@@ -44,6 +44,7 @@ export type TurnItem =
       kind: "reasoning";
       id: string;
       text: string;
+      expanded?: boolean;
     }
   | {
       kind: "tool";

@@ -21,6 +21,17 @@ def ssl_context(verify_ssl: bool) -> ssl.SSLContext | None:
     return context
 
 
+def build_url_opener(
+    *handlers: urllib.request.BaseHandler,
+    verify_ssl: bool = True,
+) -> urllib.request.OpenerDirector:
+    opener_handlers: list[urllib.request.BaseHandler] = list(handlers)
+    context = ssl_context(verify_ssl)
+    if context is not None:
+        opener_handlers.append(urllib.request.HTTPSHandler(context=context))
+    return urllib.request.build_opener(*opener_handlers)
+
+
 def request_text(
     url: str,
     *,

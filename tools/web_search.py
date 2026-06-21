@@ -171,7 +171,9 @@ class WebSearchTool(BaseTool):
 
     def status_label(self, arguments: dict[str, Any]) -> str:
         query = str(arguments.get("query") or "").strip()
-        return f"Searching {query}" if query else "Searching web"
+        if query:
+            return f'Searching for "{query}"'
+        return "Searching web"
 
     def execute(self, arguments: dict[str, Any]) -> str:
         query = str(arguments.get("query") or "").strip()
