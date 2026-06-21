@@ -47,6 +47,7 @@ const emptySettings: PluginSettings = {
   litellm_conversation_tracking: false,
   chat_expiry_minutes: 0,
   enter_to_send: true,
+  show_reasoning: true,
 };
 
 interface SettingsTabProps {
@@ -270,6 +271,14 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             description="Press Enter to send. When off, use the send button."
             checked={settings.enter_to_send}
             onChange={(checked) => update("enter_to_send", checked)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Show reasoning"
+            description="Display model thinking while it generates. Thinking expands during reasoning and collapses when the answer streams."
+            checked={settings.show_reasoning}
+            onChange={(checked) => update("show_reasoning", checked)}
           />
         </PanelSectionRow>
         <PanelSectionRow>

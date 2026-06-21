@@ -11,6 +11,7 @@ export interface PluginSettings {
   litellm_conversation_tracking: boolean;
   chat_expiry_minutes: number;
   enter_to_send: boolean;
+  show_reasoning: boolean;
 }
 
 export interface GameContext {
@@ -28,13 +29,23 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   usedScreenshot?: boolean;
+  reasoning?: string;
+  isStreaming?: boolean;
+  reasoningExpanded?: boolean;
 }
 
 export interface AskAssistantResult {
   answer: string;
+  reasoning?: string | null;
   used_screenshot: boolean;
   model: string;
   game_context: GameContext & { has_screenshot?: boolean };
+}
+
+export interface AssistantStreamEvent {
+  request_id: string;
+  type: "reasoning" | "content";
+  delta: string;
 }
 
 export interface ScreenshotResult {

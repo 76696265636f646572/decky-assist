@@ -11,4 +11,5 @@ DEFAULT_SETTINGS = {
     "litellm_conversation_tracking": False,
     "chat_expiry_minutes": 0,
     "enter_to_send": True,
+    "show_reasoning": True,
 }

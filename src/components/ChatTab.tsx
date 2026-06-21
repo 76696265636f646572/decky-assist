@@ -1,4 +1,4 @@
-import { toaster } from "@decky/api";
+import { addEventListener, removeEventListener, toaster } from "@decky/api";
 import { TextField } from "@decky/ui";
 import {
   useCallback,
@@ -10,12 +10,13 @@ import {
   type KeyboardEventHandler,
 } from "react";
 import { FaCamera, FaImage, FaPaperPlane } from "react-icons/fa";
-import { askAssistant, getSettings } from "../api";
+import { ASSISTANT_STREAM_EVENT, askAssistant, getSettings } from "../api";
 import { useGameContext } from "../hooks/useGameContext";
 import { useSettingsVersion } from "../hooks/useSettingsVersion";
 import { MarkdownMessage } from "./MarkdownMessage";
+import { ReasoningBlock } from "./ReasoningBlock";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
-import type { ChatMessage, PluginSettings } from "../types";
+import type { AssistantStreamEvent, ChatMessage, PluginSettings } from "../types";
 
 const chatShell: CSSProperties = {
   display: "flex",
@@ -153,11 +154,17 @@ function isChatExpired(lastActivityAt: number | null, expiryMinutes: number): bo
 
 interface ChatBubbleProps {
   message: ChatMessage;
+  showReasoning: boolean;
+  onToggleReasoning: (messageId: string) => void;
 }
 
-function ChatBubble({ message }: ChatBubbleProps) {
+function ChatBubble({ message, showReasoning, onToggleReasoning }: ChatBubbleProps) {
   const isUser = message.role === "user";
   const showScreenshotIcon = isUser && Boolean(message.usedScreenshot);
+  const isStreaming = Boolean(message.isStreaming);
+  const hasContent = Boolean(message.content);
+  const hasReasoning = Boolean(message.reasoning?.trim());
+
   return (
     <div style={bubbleRow(isUser)}>
       <div style={bubbleLabel}>
@@ -170,24 +177,32 @@ function ChatBubble({ message }: ChatBubbleProps) {
         {isUser ? (
           <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
         ) : (
-          <MarkdownMessage content={message.content} />
+          <>
+            <ReasoningBlock
+              reasoning={message.reasoning ?? ""}
+              expanded={message.reasoningExpanded ?? false}
+              isStreaming={isStreaming}
+              showReasoning={showReasoning}
+              onToggle={() => onToggleReasoning(message.id)}
+            />
+            {hasContent ? (
+              isStreaming ? (
+                <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
+              ) : (
+                <MarkdownMessage content={message.content} />
+              )
+            ) : isStreaming && !hasReasoning ? (
+              <div style={{ opacity: 0.85 }}>
+                Thinking
+                <span style={typingDots} aria-hidden="true">
+                  <span>.</span>
+                  <span>.</span>
+                  <span>.</span>
+                </span>
+              </div>
+            ) : null}
+          </>
         )}
-      </div>
-    </div>
-  );
-}
-
-function TypingBubble() {
-  return (
-    <div style={bubbleRow(false)}>
-      <div style={bubbleLabel}>Assist</div>
-      <div style={{ ...bubbleBody(false), opacity: 0.85 }}>
-        Thinking
-        <span style={typingDots} aria-hidden="true">
-          <span>.</span>
-          <span>.</span>
-          <span>.</span>
-        </span>
       </div>
     </div>
   );
@@ -207,11 +222,14 @@ export function ChatTab() {
   const [litellmTrackingEnabled, setLitellmTrackingEnabled] = useState(false);
   const [chatExpiryMinutes, setChatExpiryMinutes] = useState(0);
   const [enterToSend, setEnterToSend] = useState(true);
+  const [showReasoning, setShowReasoning] = useState(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerContainerRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef(crypto.randomUUID());
   const lastActivityAtRef = useRef<number | null>(null);
   const busyRef = useRef(false);
+  const activeRequestIdRef = useRef<string | null>(null);
+  const showReasoningRef = useRef(true);
 
   const clearExpiredChat = useCallback(
     (notify: boolean, expiryMinutes = chatExpiryMinutes) => {
@@ -234,6 +252,58 @@ export function ChatTab() {
   }, [busy]);
 
   useEffect(() => {
+    showReasoningRef.current = showReasoning;
+  }, [showReasoning]);
+
+  const onToggleReasoning = useCallback((messageId: string) => {
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId
+          ? { ...message, reasoningExpanded: !message.reasoningExpanded }
+          : message
+      )
+    );
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: AssistantStreamEvent) => {
+      const requestId = activeRequestIdRef.current;
+      if (!requestId || event.request_id !== requestId) {
+        return;
+      }
+
+      setMessages((current) =>
+        current.map((message) => {
+          if (!message.isStreaming) {
+            return message;
+          }
+          if (event.type === "reasoning") {
+            if (!showReasoningRef.current) {
+              return message;
+            }
+            return {
+              ...message,
+              reasoning: (message.reasoning ?? "") + event.delta,
+              reasoningExpanded: true,
+            };
+          }
+          return {
+            ...message,
+            content: message.content + event.delta,
+            reasoningExpanded: false,
+          };
+        })
+      );
+    };
+
+    const listener = addEventListener(ASSISTANT_STREAM_EVENT, handler);
+
+    return () => {
+      removeEventListener(ASSISTANT_STREAM_EVENT, listener);
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
@@ -249,6 +319,7 @@ export function ChatTab() {
         setLitellmTrackingEnabled(settings.litellm_conversation_tracking);
         setChatExpiryMinutes(settings.chat_expiry_minutes);
         setEnterToSend(settings.enter_to_send !== false);
+        setShowReasoning(settings.show_reasoning !== false);
       } catch {
         if (!cancelled) {
           setScreenshotEnabled(false);
@@ -282,7 +353,7 @@ export function ChatTab() {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, busy]);
+  }, [messages, busy]);
 
   const onAsk = async (messageText?: string) => {
     const text = (messageText ?? question).trim();
@@ -321,7 +392,9 @@ export function ChatTab() {
 
     const priorHistory = expired
       ? []
-      : messages.map(({ role, content }) => ({ role, content }));
+      : messages
+          .filter((message) => !message.isStreaming)
+          .map(({ role, content }) => ({ role, content }));
     const sendScreenshot = includeScreenshot;
 
     setQuestion("");
@@ -336,7 +409,20 @@ export function ChatTab() {
       usedScreenshot: sendScreenshot,
     };
 
-    setMessages((current) => [...current, userMessage]);
+    const requestId = crypto.randomUUID();
+    const assistantPlaceholderId = crypto.randomUUID();
+    activeRequestIdRef.current = requestId;
+
+    const assistantPlaceholder: ChatMessage = {
+      id: assistantPlaceholderId,
+      role: "assistant",
+      content: "",
+      reasoning: "",
+      isStreaming: true,
+      reasoningExpanded: true,
+    };
+
+    setMessages((current) => [...current, userMessage, assistantPlaceholder]);
     setBusy(true);
 
     try {
@@ -345,21 +431,28 @@ export function ChatTab() {
         sendScreenshot,
         game,
         litellmTrackingEnabled ? conversationIdRef.current : null,
-        priorHistory
+        priorHistory,
+        requestId
       );
-      const assistantMessage: ChatMessage = {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: result.answer,
-      };
-      setMessages((current) => [
-        ...current.map((message) =>
-          message.id === userMessage.id
-            ? { ...message, usedScreenshot: result.used_screenshot }
-            : message
-        ),
-        assistantMessage,
-      ]);
+      setMessages((current) =>
+        current.map((message) => {
+          if (message.id === userMessage.id) {
+            return { ...message, usedScreenshot: result.used_screenshot };
+          }
+          if (message.id === assistantPlaceholderId) {
+            const reasoning =
+              showReasoningRef.current && result.reasoning ? result.reasoning : undefined;
+            return {
+              ...message,
+              content: result.answer,
+              reasoning,
+              isStreaming: false,
+              reasoningExpanded: false,
+            };
+          }
+          return message;
+        })
+      );
       setIncludeScreenshot(screenshotOnFollowup);
       lastActivityAtRef.current = Date.now();
     } catch (error) {
@@ -367,12 +460,17 @@ export function ChatTab() {
         title: "Ask failed",
         body: String(error),
       });
-      setMessages((current) => current.slice(0, -1));
+      setMessages((current) =>
+        current.filter(
+          (message) => message.id !== userMessage.id && message.id !== assistantPlaceholderId
+        )
+      );
       setQuestion(text);
       requestAnimationFrame(() => {
         composerContainerRef.current?.querySelector("input")?.focus();
       });
     } finally {
+      activeRequestIdRef.current = null;
       setBusy(false);
     }
   };
@@ -433,9 +531,13 @@ export function ChatTab() {
         ) : (
           <>
             {messages.map((message) => (
-              <ChatBubble key={message.id} message={message} />
+              <ChatBubble
+                key={message.id}
+                message={message}
+                showReasoning={showReasoning}
+                onToggleReasoning={onToggleReasoning}
+              />
             ))}
-            {busy ? <TypingBubble /> : null}
           </>
         )}
         <div ref={messagesEndRef} />

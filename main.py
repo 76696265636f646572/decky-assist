@@ -41,6 +41,7 @@ from lib.provider_client import (
     ProviderError,
     chat_completion,
     fetch_models,
+    stream_chat_completion,
     verify_provider_connection,
 )
 from lib.screenshot import capture_screenshot
@@ -131,6 +132,7 @@ class Plugin:
         game_context: dict | None,
         conversation_id: str | None = None,
         history: list[dict] | None = None,
+        request_id: str | None = None,
     ) -> dict:
         settings = self._get_settings()
         base_url = settings.get("base_url", "").strip()
@@ -162,9 +164,31 @@ class Plugin:
             context,
         )
 
+        loop = asyncio.get_running_loop()
+        provider_kwargs = self._provider_kwargs(settings)
+
+        def on_chunk(chunk_type: str, delta: str) -> None:
+            if not request_id or not request_id.strip():
+                return
+
+            asyncio.run_coroutine_threadsafe(
+                decky.emit(
+                    "assistant_stream",
+                    {
+                        "request_id": request_id.strip(),
+                        "type": chunk_type,
+                        "delta": delta,
+                    },
+                ),
+                loop,
+            )
+
+        answer = ""
+        reasoning = ""
+
         try:
-            answer = await asyncio.to_thread(
-                chat_completion,
+            answer, reasoning = await asyncio.to_thread(
+                stream_chat_completion,
                 base_url,
                 settings.get("api_key") or None,
                 model,
@@ -172,18 +196,39 @@ class Plugin:
                 question.strip(),
                 image_base64,
                 120,
-                **self._provider_kwargs(settings),
+                **provider_kwargs,
                 conversation_id=conversation_id,
                 history=history,
+                on_chunk=on_chunk,
             )
-        except ProviderError:
-            raise
-        except Exception as exc:  # pragma: no cover
-            decky.logger.exception("ask_assistant failed")
-            raise ProviderError(str(exc)) from exc
+        except Exception as stream_exc:
+            decky.logger.warning(
+                "Streaming chat failed, falling back to blocking completion: %s",
+                stream_exc,
+            )
+            try:
+                answer, reasoning = await asyncio.to_thread(
+                    chat_completion,
+                    base_url,
+                    settings.get("api_key") or None,
+                    model,
+                    system_prompt,
+                    question.strip(),
+                    image_base64,
+                    120,
+                    **provider_kwargs,
+                    conversation_id=conversation_id,
+                    history=history,
+                )
+            except ProviderError:
+                raise
+            except Exception as exc:  # pragma: no cover
+                decky.logger.exception("ask_assistant failed")
+                raise ProviderError(str(exc)) from exc
 
         return {
             "answer": answer,
+            "reasoning": reasoning or None,
             "used_screenshot": used_screenshot,
             "model": model,
             "game_context": context,

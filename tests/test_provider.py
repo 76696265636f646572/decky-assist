@@ -6,12 +6,16 @@ import pytest
 from lib.prompts import SPOILER_MODES, build_system_prompt
 from lib.provider_client import (
     ProviderError,
+    _consume_sse_lines,
+    _read_sse_stream,
     build_api_url,
     build_chat_messages,
     build_user_content,
     chat_completion,
     fetch_models,
     normalize_base_url,
+    parse_stream_delta,
+    stream_chat_completion,
     verify_provider_connection,
 )
 
@@ -132,7 +136,7 @@ def test_chat_completion_returns_message_text(mock_request):
     mock_request.return_value = {
         "choices": [{"message": {"content": "Try the left path."}}]
     }
-    answer = chat_completion(
+    answer, reasoning = chat_completion(
         "http://localhost:11434/v1",
         None,
         "llama3",
@@ -140,8 +144,55 @@ def test_chat_completion_returns_message_text(mock_request):
         "Where should I go?",
     )
     assert answer == "Try the left path."
+    assert reasoning == ""
     payload = mock_request.call_args.kwargs["payload"]
     assert "litellm_session_id" not in payload
+
+
+@patch("lib.provider_client._request_json")
+def test_chat_completion_extracts_reasoning_content(mock_request):
+    mock_request.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": "The answer.",
+                    "reasoning_content": "Let me think...",
+                }
+            }
+        ]
+    }
+    answer, reasoning = chat_completion(
+        "http://localhost:11434/v1",
+        None,
+        "llama3",
+        "system",
+        "Question?",
+    )
+    assert answer == "The answer."
+    assert reasoning == "Let me think..."
+
+
+@patch("lib.provider_client._request_json")
+def test_chat_completion_extracts_reasoning_field(mock_request):
+    mock_request.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": "The answer.",
+                    "reasoning": "Thinking aloud.",
+                }
+            }
+        ]
+    }
+    answer, reasoning = chat_completion(
+        "http://localhost:11434/v1",
+        None,
+        "llama3",
+        "system",
+        "Question?",
+    )
+    assert answer == "The answer."
+    assert reasoning == "Thinking aloud."
 
 
 @patch("lib.provider_client._request_json")
@@ -216,3 +267,111 @@ def test_default_settings_shape():
     assert DEFAULT_SETTINGS["litellm_conversation_tracking"] is False
     assert DEFAULT_SETTINGS["chat_expiry_minutes"] == 0
     assert DEFAULT_SETTINGS["enter_to_send"] is True
+    assert DEFAULT_SETTINGS["show_reasoning"] is True
+
+
+def test_parse_stream_delta_reasoning_content():
+    chunk = {
+        "choices": [{"delta": {"reasoning_content": "hmm"}}],
+    }
+    reasoning, content = parse_stream_delta(chunk)
+    assert reasoning == "hmm"
+    assert content is None
+
+
+def test_parse_stream_delta_reasoning_alias():
+    chunk = {
+        "choices": [{"delta": {"reasoning": "think"}}],
+    }
+    reasoning, content = parse_stream_delta(chunk)
+    assert reasoning == "think"
+    assert content is None
+
+
+def test_parse_stream_delta_content():
+    chunk = {
+        "choices": [{"delta": {"content": "Hello"}}],
+    }
+    reasoning, content = parse_stream_delta(chunk)
+    assert reasoning is None
+    assert content == "Hello"
+
+
+def test_parse_stream_delta_empty_chunk():
+    assert parse_stream_delta({}) == (None, None)
+    assert parse_stream_delta({"choices": []}) == (None, None)
+
+
+def test_consume_sse_lines_accumulates_reasoning_and_content():
+    lines = [
+        'data: {"choices":[{"delta":{"reasoning_content":"one"}}]}',
+        'data: {"choices":[{"delta":{"reasoning_content":" two"}}]}',
+        'data: {"choices":[{"delta":{"content":"Hi"}}]}',
+        "data: [DONE]",
+    ]
+    chunks: list[tuple[str, str]] = []
+
+    def on_chunk(chunk_type: str, delta: str) -> None:
+        chunks.append((chunk_type, delta))
+
+    content, reasoning = _consume_sse_lines(lines, on_chunk)
+    assert content == "Hi"
+    assert reasoning == "one two"
+    assert chunks == [
+        ("reasoning", "one"),
+        ("reasoning", " two"),
+        ("content", "Hi"),
+    ]
+
+
+@patch("lib.provider_client._read_sse_stream")
+def test_stream_chat_completion_sets_stream_flag(mock_read_stream):
+    mock_read_stream.return_value = ("Answer", "")
+    content, reasoning = stream_chat_completion(
+        "http://localhost:11434/v1",
+        None,
+        "llama3",
+        "system",
+        "Question?",
+        conversation_id="session-1",
+    )
+    assert content == "Answer"
+    assert reasoning == ""
+    payload = mock_read_stream.call_args.args[2]
+    assert payload["stream"] is True
+    assert payload["litellm_session_id"] == "session-1"
+
+
+def test_read_sse_stream_invokes_on_chunk_per_line():
+    lines = [
+        b'data: {"choices":[{"delta":{"reasoning_content":"one"}}]}\n',
+        b'data: {"choices":[{"delta":{"content":"Hi"}}]}\n',
+    ]
+    chunks: list[tuple[str, str]] = []
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def __iter__(self):
+            return iter(lines)
+
+    def on_chunk(chunk_type: str, delta: str) -> None:
+        chunks.append((chunk_type, delta))
+
+    with patch("urllib.request.urlopen", return_value=FakeResponse()):
+        content, reasoning = _read_sse_stream(
+            "http://localhost:11434/v1/chat/completions",
+            None,
+            {"model": "llama3", "messages": [], "stream": True},
+            30,
+            True,
+            on_chunk,
+        )
+
+    assert content == "Hi"
+    assert reasoning == "one"
+    assert chunks == [("reasoning", "one"), ("content", "Hi")]

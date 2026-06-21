@@ -8,6 +8,8 @@ import type {
   ScreenshotResult,
 } from "./types";
 
+export const ASSISTANT_STREAM_EVENT = "assistant_stream";
+
 export const getSettings = callable<[], PluginSettings>("get_settings");
 export const saveSettings = callable<[PluginSettings], PluginSettings>("save_settings");
 export const fetchProviderModels = callable<[], ModelsResult>("fetch_provider_models");
@@ -23,6 +25,7 @@ export const askAssistant = callable<
     gameContext: GameContext | null,
     conversationId: string | null,
     history: ChatHistoryMessage[],
+    requestId: string | null,
   ],
   AskAssistantResult
 >("ask_assistant");
