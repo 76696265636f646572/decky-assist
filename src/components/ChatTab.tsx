@@ -19,6 +19,7 @@ import { TurnActivity } from "./TurnActivity";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
 import {
   appendReasoningTurn,
+  collapseReasoningTurn,
   hasTurnActivity,
   legacyTurnItems,
   reasoningFromTurnItems,
@@ -421,6 +422,7 @@ export function ChatTab() {
           return {
             ...message,
             content: message.content + (event.delta ?? ""),
+            turnItems: collapseReasoningTurn(turnItems),
             reasoningExpanded: false,
           };
         })
@@ -612,9 +614,11 @@ export function ChatTab() {
           if (message.id === assistantPlaceholderId) {
             const preservedTurnItems =
               message.turnItems && hasTurnActivity(message.turnItems)
-                ? message.turnItems
+                ? collapseReasoningTurn(message.turnItems)
                 : showReasoningRef.current && result.reasoning
-                  ? legacyTurnItems(result.reasoning, message.toolCalls)
+                  ? collapseReasoningTurn(
+                      legacyTurnItems(result.reasoning, message.toolCalls)
+                    )
                   : undefined;
             const reasoning =
               showReasoningRef.current && preservedTurnItems

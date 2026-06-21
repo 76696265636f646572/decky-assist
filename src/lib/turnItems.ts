@@ -6,6 +6,10 @@ function collapseReasoningItems(items: TurnItem[]): TurnItem[] {
   );
 }
 
+export function collapseReasoningTurn(items: TurnItem[]): TurnItem[] {
+  return collapseReasoningItems(items);
+}
+
 export function appendReasoningTurn(items: TurnItem[], delta: string): TurnItem[] {
   if (!delta) {
     return items;
@@ -78,7 +82,7 @@ export function upsertToolTurn(items: TurnItem[], step: ToolCallStep): TurnItem[
     return next;
   }
 
-  return [...items, { kind: "tool", step }];
+  return [...collapseReasoningItems(items), { kind: "tool", step }];
 }
 
 export function hasTurnActivity(items: TurnItem[] | undefined): boolean {
