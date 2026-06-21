@@ -1,6 +1,34 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Components } from "react-markdown";
+import type { MouseEvent, ReactNode } from "react";
+import { openExternalUrl } from "../lib/openExternalUrl";
+
+function MarkdownLink({
+  href,
+  children,
+}: {
+  href?: string;
+  children?: ReactNode;
+}) {
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (href) {
+      openExternalUrl(href);
+    }
+  };
+
+  return (
+    <a
+      href={href}
+      onClick={handleClick}
+      style={{ color: "#8ec8ff", textDecoration: "underline", cursor: "pointer" }}
+    >
+      {children}
+    </a>
+  );
+}
 
 const markdownComponents: Components = {
   p: ({ children }) => <p style={{ margin: "0.35em 0" }}>{children}</p>,
@@ -64,11 +92,7 @@ const markdownComponents: Components = {
       {children}
     </blockquote>
   ),
-  a: ({ href, children }) => (
-    <a href={href} style={{ color: "#8ec8ff", textDecoration: "underline" }}>
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
 };
 
 interface MarkdownMessageProps {
