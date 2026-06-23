@@ -487,94 +487,95 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             onChange={(checked) => update("voice_input_enabled", checked)}
           />
         </PanelSectionRow>
-        <PanelSectionRow>
-          <div style={{ width: "100%" }}>
-            <div style={{ marginBottom: "2px" }}>Speech model</div>
-            <div
-              style={{
-                fontSize: "0.82em",
-                opacity: 0.75,
-                marginBottom: "10px",
-              }}
-            >
-              {settings.voice_input_enabled
-                ? "On-device Whisper model for dictation. Download the model once before your first voice message."
-                : "Enable voice input above to choose and download a speech model."}
-            </div>
-            <Dropdown
-              rgOptions={
-                voiceModelOptions.length
-                  ? voiceModelOptions
-                  : [{ data: "", label: "No models available" }]
-              }
-              selectedOption={selectedVoiceModel}
-              onChange={onSelectVoiceModel}
-              strDefaultLabel="Select a speech model"
-              disabled={!settings.voice_input_enabled || downloadingModel}
-            />
-            <div style={{ marginTop: "10px" }}>
-              <ButtonItem
-                layout="below"
-                disabled={
-                  !settings.voice_input_enabled ||
-                  downloadingModel ||
-                  !selectedVoiceModel ||
-                  Boolean(selectedVoiceModelInfo?.downloaded)
-                }
-                onClick={onDownloadVoiceModel}
-              >
-                {downloadingModel
-                  ? "Downloading..."
-                  : selectedVoiceModelInfo?.downloaded
-                    ? "Downloaded"
-                    : `Download model (${selectedVoiceModelInfo?.size_mb ?? "?"} MB)`}
-              </ButtonItem>
-            </div>
-            {downloadingModel ? (
-              <div style={{ marginTop: "10px" }}>
-                <div style={{ fontSize: "0.82em", opacity: 0.75, marginBottom: "6px" }}>
-                  {downloadPhase === "extract"
-                    ? "Extracting… this can take a minute on Steam Deck"
-                    : downloadPercent === null
-                      ? "Downloading…"
-                      : `Downloading… ${Math.round(downloadPercent)}%`}
-                </div>
+        {settings.voice_input_enabled ? (
+          <>
+            <PanelSectionRow>
+              <div style={{ width: "100%" }}>
+                <div style={{ marginBottom: "2px" }}>Speech model</div>
                 <div
                   style={{
-                    height: "6px",
-                    borderRadius: "3px",
-                    background: "rgba(255, 255, 255, 0.12)",
-                    overflow: "hidden",
+                    fontSize: "0.82em",
+                    opacity: 0.75,
+                    marginBottom: "10px",
                   }}
                 >
-                  <div
-                    style={{
-                      height: "100%",
-                      width:
-                        downloadPhase === "extract" || downloadPercent === null
-                          ? "100%"
-                          : `${downloadPercent}%`,
-                      background:
-                        downloadPhase === "extract"
-                          ? "rgba(26, 159, 255, 0.45)"
-                          : "rgba(26, 159, 255, 0.8)",
-                      transition: "width 0.2s ease, background 0.2s ease",
-                    }}
-                  />
+                  On-device Whisper model for dictation. Download the model once before your first
+                  voice message.
                 </div>
+                <Dropdown
+                  rgOptions={
+                    voiceModelOptions.length
+                      ? voiceModelOptions
+                      : [{ data: "", label: "No models available" }]
+                  }
+                  selectedOption={selectedVoiceModel}
+                  onChange={onSelectVoiceModel}
+                  strDefaultLabel="Select a speech model"
+                  disabled={downloadingModel}
+                />
+                <div style={{ marginTop: "10px" }}>
+                  <ButtonItem
+                    layout="below"
+                    disabled={
+                      downloadingModel ||
+                      !selectedVoiceModel ||
+                      Boolean(selectedVoiceModelInfo?.downloaded)
+                    }
+                    onClick={onDownloadVoiceModel}
+                  >
+                    {downloadingModel
+                      ? "Downloading..."
+                      : selectedVoiceModelInfo?.downloaded
+                        ? "Downloaded"
+                        : `Download model (${selectedVoiceModelInfo?.size_mb ?? "?"} MB)`}
+                  </ButtonItem>
+                </div>
+                {downloadingModel ? (
+                  <div style={{ marginTop: "10px" }}>
+                    <div style={{ fontSize: "0.82em", opacity: 0.75, marginBottom: "6px" }}>
+                      {downloadPhase === "extract"
+                        ? "Extracting… this can take a minute on Steam Deck"
+                        : downloadPercent === null
+                          ? "Downloading…"
+                          : `Downloading… ${Math.round(downloadPercent)}%`}
+                    </div>
+                    <div
+                      style={{
+                        height: "6px",
+                        borderRadius: "3px",
+                        background: "rgba(255, 255, 255, 0.12)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: "100%",
+                          width:
+                            downloadPhase === "extract" || downloadPercent === null
+                              ? "100%"
+                              : `${downloadPercent}%`,
+                          background:
+                            downloadPhase === "extract"
+                              ? "rgba(26, 159, 255, 0.45)"
+                              : "rgba(26, 159, 255, 0.8)",
+                          transition: "width 0.2s ease, background 0.2s ease",
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </div>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ToggleField
-            label="Continue voice after send"
-            description="After a dictated message is sent and the assistant replies, automatically listen for your next question."
-            checked={settings.voice_continue_after_send}
-            disabled={!settings.voice_input_enabled}
-            onChange={(checked) => update("voice_continue_after_send", checked)}
-          />
-        </PanelSectionRow>
+            </PanelSectionRow>
+            <PanelSectionRow>
+              <ToggleField
+                label="Continue voice after send"
+                description="After a dictated message is sent and the assistant replies, automatically listen for your next question."
+                checked={settings.voice_continue_after_send}
+                onChange={(checked) => update("voice_continue_after_send", checked)}
+              />
+            </PanelSectionRow>
+          </>
+        ) : null}
       </PanelSection>
 
       <PanelSection>
