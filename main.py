@@ -207,13 +207,12 @@ class Plugin:
 
         settings = self._get_settings()
         model_path = (settings.get("voice_model_path") or "").strip() or None
-        no_speech_timeout = session.ended_without_speech
         decky.logger.info("Stopping voice capture and transcribing")
         transcript = await asyncio.to_thread(stop_and_transcribe, session, model_path)
         return {
             "transcript": transcript,
             "recording": False,
-            "no_speech_timeout": no_speech_timeout,
+            "no_speech_timeout": session.ended_without_speech,
         }
 
     async def get_voice_recording_status(self) -> dict:

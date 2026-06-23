@@ -273,3 +273,22 @@ def test_stop_and_transcribe_skips_silent_follow_up_timeout(tmp_path):
     )
     assert stop_and_transcribe(session, None) == ""
     assert not wav_path.exists()
+
+
+def test_stop_and_transcribe_returns_empty_for_silent_capture(tmp_path):
+    wav_path = tmp_path / "silent.wav"
+    _write_test_wav(wav_path, frames=3200)
+    with wave.open(str(wav_path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\x00\x00" * 3200)
+    fake_process = MagicMock()
+    fake_process.poll.return_value = 0
+    fake_process.stderr = None
+    session = CaptureSession(process=fake_process, wav_path=str(wav_path), tool="parec")
+
+    with patch("lib.voice_stt.stop_capture", side_effect=VoiceError("Microphone captured silence")):
+        assert stop_and_transcribe(session, None) == ""
+
+    assert session.ended_without_speech

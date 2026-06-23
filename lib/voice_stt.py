@@ -34,6 +34,10 @@ _WAV_FILENAME = "decky-assist-voice.wav"
 _CAPTURE_CHUNK_BYTES = 1280  # 40 ms mono s16 @ 16 kHz
 _MIN_CAPTURE_FRAMES = 1600  # ~100 ms at 16 kHz
 _MIN_PEAK_AMPLITUDE = 128  # reject all-zero / near-silent captures
+_SILENT_CAPTURE_ERRORS = (
+    "No audio was captured",
+    "Microphone captured silence",
+)
 _RECOGNIZER_THREADS = 2
 _CAPTURE_POLL_INTERVAL_S = 0.05
 
@@ -344,6 +348,11 @@ def start_capture(
     return session
 
 
+def _is_silent_capture_error(exc: VoiceError) -> bool:
+    message = str(exc)
+    return any(marker in message for marker in _SILENT_CAPTURE_ERRORS)
+
+
 def _tear_down_capture(session: CaptureSession) -> None:
     """Stop capture and remove the WAV without validating audio."""
     _stop_capture_reader(session)
@@ -501,7 +510,15 @@ def stop_and_transcribe(session: CaptureSession, model_dir: str | None) -> str:
         _tear_down_capture(session)
         return ""
 
-    wav_path = stop_capture(session)
+    try:
+        wav_path = stop_capture(session)
+    except VoiceError as exc:
+        if _is_silent_capture_error(exc):
+            session.ended_without_speech = True
+            _tear_down_capture(session)
+            return ""
+        raise
+
     try:
         return transcribe_wav(wav_path, model_dir)
     finally:
