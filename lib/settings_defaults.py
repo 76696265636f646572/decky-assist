@@ -16,6 +16,7 @@ DEFAULT_SETTINGS = {
     "searxng_base_url": "",
     "voice_input_enabled": False,
     "voice_continue_after_send": False,
+    "voice_follow_up_listen_seconds": 10,
     "voice_model_name": "",
     "voice_model_path": "",
 }

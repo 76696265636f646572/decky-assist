@@ -336,7 +336,9 @@ export function ChatTab() {
   const finishingRecordingRef = useRef(false);
   const micMonitorRef = useRef<MicLevelMonitor | null>(null);
   const finishRecordingRef = useRef<(() => Promise<void>) | null>(null);
-  const startVoiceRecordingSessionRef = useRef<(() => Promise<void>) | null>(null);
+  const startVoiceRecordingSessionRef = useRef<((followUp?: boolean) => Promise<void>) | null>(
+    null
+  );
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageViewportRef = useRef<HTMLDivElement>(null);
   const lastScrollKeyRef = useRef("");
@@ -740,7 +742,7 @@ export function ChatTab() {
         settings.voice_continue_after_send &&
         settings.voice_input_enabled
       ) {
-        void startVoiceRecordingSessionRef.current?.();
+        void startVoiceRecordingSessionRef.current?.(true);
       }
     }
   };
@@ -783,7 +785,7 @@ export function ChatTab() {
       const transcript = (result.transcript ?? "").trim();
       if (transcript) {
         onAsk(transcript, false, true);
-      } else {
+      } else if (!result.no_speech_timeout) {
         toaster.toast({
           title: "No speech detected",
           body: "Try again and speak clearly into the microphone.",
@@ -844,13 +846,13 @@ export function ChatTab() {
     };
   }, [recording]);
 
-  const startVoiceRecordingSession = useCallback(async () => {
+  const startVoiceRecordingSession = useCallback(async (followUp = false) => {
     if (busyRef.current || transcribingRef.current || recordingRef.current) {
       return;
     }
 
     try {
-      await startVoiceRecording();
+      await startVoiceRecording(followUp);
       if (!micMonitorRef.current) {
         micMonitorRef.current = new MicLevelMonitor();
       }

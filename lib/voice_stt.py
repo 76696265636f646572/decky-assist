@@ -21,7 +21,12 @@ import wave
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from .voice_vad import create_vad_state, tick_vad
+from .voice_vad import (
+    DEFAULT_VOICE_MAX_RECORDING_MS,
+    DEFAULT_VOICE_SILENCE_MS,
+    create_vad_state,
+    tick_vad,
+)
 
 _MODEL_MANIFEST = "model.json"
 _CAPTURE_RATE = 16000
@@ -48,11 +53,15 @@ class CaptureSession:
     wav_path: str
     tool: str
     auto_stopped: bool = False
+    ended_without_speech: bool = False
     last_level: float = 0.0
     _on_auto_stop: AutoStopCallback | None = field(default=None, repr=False)
     _stop_event: threading.Event = field(default_factory=threading.Event, repr=False)
     _reader_thread: threading.Thread | None = field(default=None, repr=False)
     _samples_processed: int = field(default=0, repr=False)
+    _silence_ms: int = field(default=DEFAULT_VOICE_SILENCE_MS, repr=False)
+    _max_recording_ms: int = field(default=DEFAULT_VOICE_MAX_RECORDING_MS, repr=False)
+    _no_speech_timeout_ms: int | None = field(default=None, repr=False)
 
 
 def _capture_env() -> dict[str, str]:
@@ -225,8 +234,18 @@ def _capture_reader_loop(session: CaptureSession, wav_handle: wave.Wave_write) -
             session.last_level = max(rms, peak)
             session._samples_processed += len(pcm) // 2
             elapsed_ms = session._samples_processed / _CAPTURE_RATE * 1000
-            vad_state, should_stop = tick_vad(vad_state, elapsed_ms, rms, peak)
+            vad_state, should_stop = tick_vad(
+                vad_state,
+                elapsed_ms,
+                rms,
+                peak,
+                silence_ms=session._silence_ms,
+                max_recording_ms=session._max_recording_ms,
+                no_speech_timeout_ms=session._no_speech_timeout_ms,
+            )
             if should_stop:
+                if not vad_state.has_speech:
+                    session.ended_without_speech = True
                 session.auto_stopped = True
                 if session._on_auto_stop is not None:
                     session._on_auto_stop()
@@ -275,6 +294,10 @@ def _wav_peak_amplitude(wav_path: str) -> int:
 def start_capture(
     runtime_dir: str,
     on_auto_stop: AutoStopCallback | None = None,
+    *,
+    no_speech_timeout_ms: int | None = None,
+    silence_ms: int = DEFAULT_VOICE_SILENCE_MS,
+    max_recording_ms: int = DEFAULT_VOICE_MAX_RECORDING_MS,
 ) -> CaptureSession:
     """Start recording the microphone to a WAV file and return the session."""
     tool = _select_capture_tool()
@@ -314,8 +337,28 @@ def start_capture(
 
     session = CaptureSession(process=process, wav_path=wav_path, tool=tool)
     session._on_auto_stop = on_auto_stop
+    session._silence_ms = silence_ms
+    session._max_recording_ms = max_recording_ms
+    session._no_speech_timeout_ms = no_speech_timeout_ms
     _start_capture_reader(session, wav_handle)
     return session
+
+
+def _tear_down_capture(session: CaptureSession) -> None:
+    """Stop capture and remove the WAV without validating audio."""
+    _stop_capture_reader(session)
+    process = session.process
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
+    try:
+        if os.path.isfile(session.wav_path):
+            os.remove(session.wav_path)
+    except OSError:
+        pass
 
 
 def stop_capture(session: CaptureSession) -> str:
@@ -454,6 +497,10 @@ def transcribe_wav(wav_path: str, model_dir: str | None) -> str:
 
 def stop_and_transcribe(session: CaptureSession, model_dir: str | None) -> str:
     """Stop the capture session, transcribe it, and clean up the WAV file."""
+    if session.ended_without_speech:
+        _tear_down_capture(session)
+        return ""
+
     wav_path = stop_capture(session)
     try:
         return transcribe_wav(wav_path, model_dir)

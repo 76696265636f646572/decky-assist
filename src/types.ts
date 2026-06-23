@@ -16,6 +16,7 @@ export interface PluginSettings {
   searxng_base_url: string;
   voice_input_enabled: boolean;
   voice_continue_after_send: boolean;
+  voice_follow_up_listen_seconds: number;
   voice_model_name: string;
   voice_model_path: string;
 }
@@ -90,6 +91,7 @@ export interface ToolCallStep {
 export interface VoiceRecordingResult {
   recording: boolean;
   transcript?: string;
+  no_speech_timeout?: boolean;
 }
 
 export interface VoiceRecordingStatusResult {

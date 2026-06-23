@@ -53,6 +53,7 @@ from lib.provider_client import (
 from lib.screenshot import capture_screenshot
 from lib.settings_defaults import DEFAULT_SETTINGS
 from lib.voice_models import download_model, list_models
+from lib.voice_vad import clamp_follow_up_listen_seconds
 from lib.voice_stt import (
     CaptureSession,
     VoiceError,
@@ -104,6 +105,12 @@ class Plugin:
         if str(cleaned.get("voice_model_name", "")).startswith("vosk-"):
             cleaned["voice_model_name"] = ""
             cleaned["voice_model_path"] = ""
+        cleaned["voice_follow_up_listen_seconds"] = clamp_follow_up_listen_seconds(
+            cleaned.get(
+                "voice_follow_up_listen_seconds",
+                DEFAULT_SETTINGS["voice_follow_up_listen_seconds"],
+            )
+        )
         return cleaned
 
     def _save_settings(self, updated: dict) -> dict:
@@ -154,7 +161,7 @@ class Plugin:
     async def get_running_game(self) -> dict:
         return await asyncio.to_thread(detect_running_game)
 
-    async def start_voice_recording(self) -> dict:
+    async def start_voice_recording(self, follow_up: bool = False) -> dict:
         settings = self._get_settings()
         if not settings.get("voice_input_enabled"):
             raise VoiceError("Enable voice input in Settings first.")
@@ -166,7 +173,16 @@ class Plugin:
                 pass
             self._voice_session = None
 
-        decky.logger.info("Starting voice capture")
+        no_speech_timeout_ms = None
+        if follow_up:
+            listen_seconds = settings["voice_follow_up_listen_seconds"]
+            no_speech_timeout_ms = listen_seconds * 1000
+            decky.logger.info(
+                "Starting follow-up voice capture (listen %ss for speech)",
+                listen_seconds,
+            )
+        else:
+            decky.logger.info("Starting voice capture")
         loop = asyncio.get_running_loop()
 
         def on_auto_stop() -> None:
@@ -179,6 +195,7 @@ class Plugin:
             start_capture,
             _runtime_directory(),
             on_auto_stop,
+            no_speech_timeout_ms=no_speech_timeout_ms,
         )
         return {"recording": True}
 
@@ -186,13 +203,18 @@ class Plugin:
         session = self._voice_session
         self._voice_session = None
         if session is None:
-            return {"transcript": "", "recording": False}
+            return {"transcript": "", "recording": False, "no_speech_timeout": False}
 
         settings = self._get_settings()
         model_path = (settings.get("voice_model_path") or "").strip() or None
+        no_speech_timeout = session.ended_without_speech
         decky.logger.info("Stopping voice capture and transcribing")
         transcript = await asyncio.to_thread(stop_and_transcribe, session, model_path)
-        return {"transcript": transcript, "recording": False}
+        return {
+            "transcript": transcript,
+            "recording": False,
+            "no_speech_timeout": no_speech_timeout,
+        }
 
     async def get_voice_recording_status(self) -> dict:
         return get_capture_status(self._voice_session)

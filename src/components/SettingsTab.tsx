@@ -33,6 +33,13 @@ const spoilerOptions: DropdownOption[] = [
   { data: "direct", label: "Direct answers" },
 ];
 
+const VOICE_FOLLOW_UP_LISTEN_MIN = 3;
+const VOICE_FOLLOW_UP_LISTEN_MAX = 30;
+
+function formatFollowUpListenLabel(seconds: number): string {
+  return seconds === 1 ? "1 second" : `${seconds} seconds`;
+}
+
 function formatChatExpiryLabel(minutes: number): string {
   if (minutes <= 0) {
     return "Never";
@@ -60,6 +67,7 @@ const emptySettings: PluginSettings = {
   searxng_base_url: "",
   voice_input_enabled: false,
   voice_continue_after_send: false,
+  voice_follow_up_listen_seconds: 10,
   voice_model_name: "",
   voice_model_path: "",
 };
@@ -574,6 +582,42 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
                 onChange={(checked) => update("voice_continue_after_send", checked)}
               />
             </PanelSectionRow>
+            {settings.voice_continue_after_send ? (
+              <PanelSectionRow>
+                <div style={{ maxWidth: "280px", width: "100%" }}>
+                  <div style={{ marginBottom: "2px" }}>Follow-up listen timeout</div>
+                  <div
+                    style={{
+                      fontSize: "0.82em",
+                      opacity: 0.75,
+                      marginBottom: "10px",
+                    }}
+                  >
+                    {formatFollowUpListenLabel(settings.voice_follow_up_listen_seconds)}
+                  </div>
+                  <SliderField
+                    layout="below"
+                    label=""
+                    description="Stop listening when no speech is heard. Recordings longer than 30 seconds may fail."
+                    value={settings.voice_follow_up_listen_seconds}
+                    min={VOICE_FOLLOW_UP_LISTEN_MIN}
+                    max={VOICE_FOLLOW_UP_LISTEN_MAX}
+                    step={1}
+                    showValue={false}
+                    notchTicksVisible={false}
+                    notchLabels={[
+                      { notchIndex: 0, label: "3s", value: VOICE_FOLLOW_UP_LISTEN_MIN },
+                      {
+                        notchIndex: VOICE_FOLLOW_UP_LISTEN_MAX - VOICE_FOLLOW_UP_LISTEN_MIN,
+                        label: "30s",
+                        value: VOICE_FOLLOW_UP_LISTEN_MAX,
+                      },
+                    ]}
+                    onChange={(value) => update("voice_follow_up_listen_seconds", value)}
+                  />
+                </div>
+              </PanelSectionRow>
+            ) : null}
           </>
         ) : null}
       </PanelSection>

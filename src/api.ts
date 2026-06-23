@@ -24,7 +24,9 @@ export const testProviderConnection = callable<[], { ok: boolean; message: strin
 );
 export const captureScreenshot = callable<[], ScreenshotResult>("capture_screenshot");
 export const getRunningGame = callable<[], GameContext>("get_running_game");
-export const startVoiceRecording = callable<[], VoiceRecordingResult>("start_voice_recording");
+export const startVoiceRecording = callable<[followUp?: boolean], VoiceRecordingResult>(
+  "start_voice_recording"
+);
 export const stopVoiceRecording = callable<[], VoiceRecordingResult>("stop_voice_recording");
 export const getVoiceRecordingStatus = callable<[], VoiceRecordingStatusResult>(
   "get_voice_recording_status"

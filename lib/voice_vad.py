@@ -11,6 +11,9 @@ VOICE_CALIBRATION_MS = 450
 DEFAULT_VOICE_SILENCE_MS = 1200
 DEFAULT_VOICE_MIN_SPEECH_MS = 300
 DEFAULT_VOICE_MAX_RECORDING_MS = 30_000
+VOICE_FOLLOW_UP_LISTEN_SECONDS_MIN = 3
+VOICE_FOLLOW_UP_LISTEN_SECONDS_MAX = DEFAULT_VOICE_MAX_RECORDING_MS // 1000
+VOICE_FOLLOW_UP_LISTEN_SECONDS_DEFAULT = 10
 
 NOISE_TRACK_ALPHA = 0.14
 SPEECH_RMS_RATIO = 2.2
@@ -134,6 +137,7 @@ def tick_vad(
     min_speech_ms: int = DEFAULT_VOICE_MIN_SPEECH_MS,
     max_recording_ms: int = DEFAULT_VOICE_MAX_RECORDING_MS,
     calibration_ms: int = VOICE_CALIBRATION_MS,
+    no_speech_timeout_ms: int | None = None,
 ) -> tuple[VoiceVadState, bool]:
     if now_ms - state.started_at_ms >= max_recording_ms:
         return state, True
@@ -178,4 +182,19 @@ def tick_vad(
     ):
         return evaluated, True
 
+    if (
+        no_speech_timeout_ms is not None
+        and evaluated.calibrated
+        and not evaluated.has_speech
+        and now_ms - evaluated.started_at_ms >= no_speech_timeout_ms
+    ):
+        return evaluated, True
+
     return evaluated, False
+
+
+def clamp_follow_up_listen_seconds(seconds: int) -> int:
+    return max(
+        VOICE_FOLLOW_UP_LISTEN_SECONDS_MIN,
+        min(int(seconds), VOICE_FOLLOW_UP_LISTEN_SECONDS_MAX),
+    )

@@ -12,8 +12,10 @@ Ask questions about the game you are playing, with optional screenshot context, 
 - Backend-proxied provider calls (API keys stay out of the frontend)
 - Optional screenshot capture (best effort via `grim` on SteamOS)
 - Optional offline voice input: dictate questions, transcribed on-device with sherpa-onnx (Whisper)
+- Voice auto-stop when you finish speaking (adaptive silence detection on captured audio)
+- Optional **continue voice after send** for hands-free follow-up questions
 - Configurable spoiler behavior: hint, balanced, or direct
-- Session-only chat history
+- Session-only chat history with optional inactivity expiry
 
 ## Requirements
 
@@ -28,10 +30,18 @@ Ask questions about the game you are playing, with optional screenshot context, 
 pnpm install
 pnpm run build
 pnpm run typecheck
-python -m pytest tests/
+pnpm test
 ```
 
-Deploy the built plugin to your Deck (copy `plugin.json`, `package.json`, `LICENSE`, `main.py`, `lib/`, and `dist/index.js`), then restart the plugin loader:
+Deploy to a configured Steam Deck host (default SSH host `steamdeck`):
+
+```bash
+./deploy.sh
+```
+
+This builds the frontend, vendors Python deps if needed, rsyncs to the Deck, and restarts `plugin_loader`.
+
+Manual install: copy `plugin.json`, `package.json`, `LICENSE`, `main.py`, `lib/`, `py_modules/`, and `dist/index.js` into the plugin directory, then:
 
 ```bash
 sudo systemctl restart plugin_loader
@@ -44,8 +54,8 @@ sudo systemctl restart plugin_loader
 3. Optionally enter an **API Key**.
 4. Tap **Fetch Models** and select a model.
 5. Tap **Test Connection**.
-6. Choose spoiler mode and optional screenshot default.
-7. Tap **Save Settings**.
+6. Adjust assistant behavior (spoiler mode, screenshots, chat expiry, and so on).
+7. Tap **Save Settings** at the bottom of the page.
 
 No default provider URL is configured; setup is required before asking questions.
 
@@ -53,10 +63,12 @@ No default provider URL is configured; setup is required before asking questions
 
 Voice input is off by default and fully offline — captured audio is transcribed
 on-device and is never sent to the AI provider. Only the resulting text is sent,
-and only after you submit it.
+and only after you submit it (voice messages auto-send after transcription).
 
-1. Enable **Voice input** in Settings.
-2. Pick a speech model from the dropdown and tap **Download model**.
+### Setup
+
+1. Enable **Enable voice input** in Settings → **Voice Input**.
+2. Pick a **Speech model** and tap **Download model**.
    Models are [sherpa-onnx Whisper](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)
    archives (tiny/base, English or multilingual), stored on-device and reused on
    future launches. Previously downloaded Vosk models are ignored — re-download
@@ -64,12 +76,23 @@ and only after you submit it.
 3. Vendor `sherpa-onnx` for Decky's embedded CPython 3.11 before deploying
    (`pnpm vendor:py` — copies wheels into `py_modules/`, which `main.py` adds
    to `sys.path`). Ensure `parecord` (or `arecord`) is installed.
-4. In **Chat**, tap the microphone button to start recording, speak, then tap
-   again to stop. The transcript is appended to the composer for review before
-   sending.
+
+Additional voice settings appear once voice input is enabled:
+
+- **Continue voice after send** — after a dictated message is sent and the assistant replies, listening starts again automatically for your next question.
+- **Follow-up listen timeout** (when continue is enabled) — stop listening when no speech is heard within this many seconds (3–30 s, default 10 s). Recordings are capped at 30 s; longer captures may fail transcription.
+
+### Using voice in Chat
+
+1. Tap the microphone button to start recording.
+2. Speak your question. Recording auto-stops after a short pause when you finish speaking.
+3. The transcript is sent automatically. Review the assistant reply, or keep talking if **continue voice after send** is on.
+
+Tap the microphone again to stop manually at any time.
 
 > Note: as with other Game Mode microphone tooling on SteamOS, capture is most
-> reliable while a game is running. Verify on real hardware.
+> reliable while a game is running. In Steam Settings, confirm your microphone
+> is enabled under Voice if capture fails.
 
 ## Manual verification on Steam Deck
 
@@ -81,15 +104,13 @@ and only after you submit it.
 6. In **Chat**, ask a text-only question and verify an answer appears with the current game shown.
 7. Enable **Include screenshot** and ask a UI-related question.
 8. Confirm screenshot failures show a clear error instead of crashing the plugin.
-9. (Optional) Enable **Voice input**, pick a language and tap **Download model**,
-   then tap the microphone in Chat, speak a question, and confirm the transcript
-   appears in the composer. Confirm a missing model or microphone shows a clear
-   error.
+9. (Optional) Enable **Voice input**, download a speech model, then dictate a question in Chat. Confirm the transcript is sent and the assistant replies.
+10. (Optional) Enable **Continue voice after send**, set a follow-up listen timeout, and confirm listening restarts after the reply. Stay silent to confirm listening stops without an error when the timeout elapses.
 
 ## Project layout
 
 - `main.py` — Decky Python backend and RPC entry points
-- `lib/` — provider client, prompts, screenshot capture, voice STT, defaults
+- `lib/` — provider client, prompts, screenshot capture, voice STT/VAD, defaults
 - `src/` — React/TypeScript frontend
 - `tests/` — focused backend unit tests
 

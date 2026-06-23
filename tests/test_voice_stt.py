@@ -16,6 +16,7 @@ from lib.voice_stt import (
     _select_capture_tool,
     find_model_files,
     start_capture,
+    stop_and_transcribe,
     stop_capture,
     transcribe_wav,
 )
@@ -256,3 +257,19 @@ def test_transcribe_wav_uses_sherpa(tmp_path):
 
     mock_stream.accept_waveform.assert_called_once()
     mock_recognizer.decode_stream.assert_called_once_with(mock_stream)
+
+
+def test_stop_and_transcribe_skips_silent_follow_up_timeout(tmp_path):
+    wav_path = tmp_path / "voice.wav"
+    _write_test_wav(wav_path, frames=3200)
+    fake_process = MagicMock()
+    fake_process.poll.return_value = 0
+    fake_process.stderr = None
+    session = CaptureSession(
+        process=fake_process,
+        wav_path=str(wav_path),
+        tool="parec",
+        ended_without_speech=True,
+    )
+    assert stop_and_transcribe(session, None) == ""
+    assert not wav_path.exists()

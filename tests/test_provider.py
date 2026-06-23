@@ -272,6 +272,7 @@ def test_default_settings_shape():
     assert DEFAULT_SETTINGS["show_reasoning"] is True
     assert DEFAULT_SETTINGS["web_tools_enabled"] is False
     assert DEFAULT_SETTINGS["searxng_base_url"] == ""
+    assert DEFAULT_SETTINGS["voice_follow_up_listen_seconds"] == 10
 
 
 def test_parse_stream_delta_reasoning_content():
