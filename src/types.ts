@@ -91,6 +91,16 @@ export interface VoiceRecordingResult {
   transcript?: string;
 }
 
+export interface VoiceRecordingStatusResult {
+  recording: boolean;
+  auto_stopped: boolean;
+  level: number;
+}
+
+export interface VoiceRecordingLevelEvent {
+  auto_stopped: boolean;
+}
+
 export interface VoiceModelInfo {
   name: string;
   label: string;

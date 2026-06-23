@@ -9,10 +9,12 @@ import type {
   VoiceModelDownloadResult,
   VoiceModelsResult,
   VoiceRecordingResult,
+  VoiceRecordingStatusResult,
 } from "./types";
 
 export const ASSISTANT_STREAM_EVENT = "assistant_stream";
 export const VOICE_MODEL_DOWNLOAD_EVENT = "voice_model_download";
+export const VOICE_RECORDING_LEVEL_EVENT = "voice_recording_level";
 
 export const getSettings = callable<[], PluginSettings>("get_settings");
 export const saveSettings = callable<[PluginSettings], PluginSettings>("save_settings");
@@ -24,6 +26,9 @@ export const captureScreenshot = callable<[], ScreenshotResult>("capture_screens
 export const getRunningGame = callable<[], GameContext>("get_running_game");
 export const startVoiceRecording = callable<[], VoiceRecordingResult>("start_voice_recording");
 export const stopVoiceRecording = callable<[], VoiceRecordingResult>("stop_voice_recording");
+export const getVoiceRecordingStatus = callable<[], VoiceRecordingStatusResult>(
+  "get_voice_recording_status"
+);
 export const listVoiceModels = callable<[], VoiceModelsResult>("list_voice_models");
 export const downloadVoiceModel = callable<[name: string], VoiceModelDownloadResult>(
   "download_voice_model"

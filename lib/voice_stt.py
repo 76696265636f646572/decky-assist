@@ -10,21 +10,29 @@ from __future__ import annotations
 
 import array
 import json
+import math
 import os
 import shutil
 import struct
 import subprocess
 import threading
+import time
 import wave
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from .voice_vad import create_vad_state, tick_vad
 
 _MODEL_MANIFEST = "model.json"
 _CAPTURE_RATE = 16000
 _WAV_FILENAME = "decky-assist-voice.wav"
+_CAPTURE_CHUNK_BYTES = 1280  # 40 ms mono s16 @ 16 kHz
 _MIN_CAPTURE_FRAMES = 1600  # ~100 ms at 16 kHz
 _MIN_PEAK_AMPLITUDE = 128  # reject all-zero / near-silent captures
 _RECOGNIZER_THREADS = 2
+_CAPTURE_POLL_INTERVAL_S = 0.05
+
+AutoStopCallback = Callable[[], None]
 
 _recognizer_cache: dict[str, Any] = {}
 _recognizer_lock = threading.Lock()
@@ -39,6 +47,12 @@ class CaptureSession:
     process: subprocess.Popen
     wav_path: str
     tool: str
+    auto_stopped: bool = False
+    last_level: float = 0.0
+    _on_auto_stop: AutoStopCallback | None = field(default=None, repr=False)
+    _stop_event: threading.Event = field(default_factory=threading.Event, repr=False)
+    _reader_thread: threading.Thread | None = field(default=None, repr=False)
+    _samples_processed: int = field(default=0, repr=False)
 
 
 def _capture_env() -> dict[str, str]:
@@ -84,7 +98,42 @@ def _wake_capture_device(device: str | None) -> None:
         pass
 
 
+def _stream_capture_command(tool: str, device: str | None = None) -> list[str] | None:
+    """Return a command that streams raw PCM to stdout for live VAD."""
+    if tool == "parec":
+        command = [
+            "parec",
+            "--record",
+            f"--rate={_CAPTURE_RATE}",
+            "--channels=1",
+            "--format=s16le",
+            "--raw",
+        ]
+        if device:
+            command.append(f"--device={device}")
+        return command
+    if tool == "arecord":
+        command = [
+            "arecord",
+            "-q",
+            "-f",
+            "S16_LE",
+            "-r",
+            str(_CAPTURE_RATE),
+            "-c",
+            "1",
+        ]
+        if device:
+            command.extend(["-D", device])
+        elif shutil.which("pactl"):
+            command.extend(["-D", "pipewire"])
+        command.append("-")
+        return command
+    return None
+
+
 def _capture_command(tool: str, wav_path: str, device: str | None = None) -> list[str] | None:
+    """Legacy helper kept for tests comparing capture tool arguments."""
     if tool == "parecord":
         command = [
             "parecord",
@@ -118,7 +167,7 @@ def _capture_command(tool: str, wav_path: str, device: str | None = None) -> lis
 
 
 def _select_capture_tool() -> str | None:
-    for tool in ("parecord", "arecord"):
+    for tool in ("parec", "arecord"):
         if shutil.which(tool):
             return tool
     return None
@@ -127,6 +176,91 @@ def _select_capture_tool() -> str | None:
 def _wav_frame_count(wav_path: str) -> int:
     with wave.open(wav_path, "rb") as wav_file:
         return wav_file.getnframes()
+
+
+def _pcm_chunk_levels(pcm: bytes) -> tuple[float, float]:
+    if len(pcm) < 2:
+        return 0.0, 0.0
+
+    sample_count = len(pcm) // 2
+    samples = struct.unpack(f"<{sample_count}h", pcm[: sample_count * 2])
+    peak = max(abs(sample) for sample in samples) / 32768.0
+    if sample_count == 0:
+        return 0.0, peak
+
+    sum_squares = sum((sample / 32768.0) ** 2 for sample in samples)
+    return math.sqrt(sum_squares / sample_count), peak
+
+
+def _stop_capture_reader(session: CaptureSession) -> None:
+    session._stop_event.set()
+    if session.process.poll() is None:
+        session.process.terminate()
+    if session._reader_thread is not None:
+        session._reader_thread.join(timeout=5)
+        session._reader_thread = None
+
+
+def _capture_reader_loop(session: CaptureSession, wav_handle: wave.Wave_write) -> None:
+    stdout = session.process.stdout
+    if stdout is None:
+        return
+
+    vad_state = create_vad_state(0.0)
+
+    try:
+        while not session._stop_event.is_set():
+            if session.process.poll() is not None:
+                break
+
+            pcm = stdout.read(_CAPTURE_CHUNK_BYTES)
+            if not pcm:
+                if session.process.poll() is not None or session._stop_event.is_set():
+                    break
+                session._stop_event.wait(_CAPTURE_POLL_INTERVAL_S)
+                continue
+
+            wav_handle.writeframes(pcm)
+            rms, peak = _pcm_chunk_levels(pcm)
+            session.last_level = max(rms, peak)
+            session._samples_processed += len(pcm) // 2
+            elapsed_ms = session._samples_processed / _CAPTURE_RATE * 1000
+            vad_state, should_stop = tick_vad(vad_state, elapsed_ms, rms, peak)
+            if should_stop:
+                session.auto_stopped = True
+                if session._on_auto_stop is not None:
+                    session._on_auto_stop()
+                if session.process.poll() is None:
+                    session.process.terminate()
+                break
+    finally:
+        try:
+            wav_handle.close()
+        except (OSError, wave.Error):
+            pass
+
+
+def _start_capture_reader(session: CaptureSession, wav_handle: wave.Wave_write) -> None:
+    session._stop_event.clear()
+    session._reader_thread = threading.Thread(
+        target=_capture_reader_loop,
+        args=(session, wav_handle),
+        name="decky-assist-voice-reader",
+        daemon=True,
+    )
+    session._reader_thread.start()
+
+
+def get_capture_status(session: CaptureSession | None) -> dict[str, Any]:
+    if session is None:
+        return {"recording": False, "auto_stopped": False, "level": 0.0}
+
+    process_running = session.process.poll() is None
+    return {
+        "recording": process_running and not session.auto_stopped,
+        "auto_stopped": session.auto_stopped,
+        "level": session.last_level,
+    }
 
 
 def _wav_peak_amplitude(wav_path: str) -> int:
@@ -138,12 +272,15 @@ def _wav_peak_amplitude(wav_path: str) -> int:
     return max(abs(sample) for sample in samples)
 
 
-def start_capture(runtime_dir: str) -> CaptureSession:
+def start_capture(
+    runtime_dir: str,
+    on_auto_stop: AutoStopCallback | None = None,
+) -> CaptureSession:
     """Start recording the microphone to a WAV file and return the session."""
     tool = _select_capture_tool()
     if not tool:
         raise VoiceError(
-            "No microphone capture tool found. Install pulseaudio-utils (parecord) "
+            "No microphone capture tool found. Install pulseaudio-utils (parec) "
             "or alsa-utils (arecord)."
         )
 
@@ -157,32 +294,40 @@ def start_capture(runtime_dir: str) -> CaptureSession:
 
     device = _default_capture_device()
     _wake_capture_device(device)
-    command = _capture_command(tool, wav_path, device)
+    command = _stream_capture_command(tool, device)
     assert command is not None  # tool came from _select_capture_tool
 
     try:
         process = subprocess.Popen(
             command,
-            stdout=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=_capture_env(),
         )
     except OSError as exc:
         raise VoiceError(f"Could not start microphone capture: {exc}") from exc
 
-    return CaptureSession(process=process, wav_path=wav_path, tool=tool)
+    wav_handle = wave.open(wav_path, "wb")
+    wav_handle.setnchannels(1)
+    wav_handle.setsampwidth(2)
+    wav_handle.setframerate(_CAPTURE_RATE)
+
+    session = CaptureSession(process=process, wav_path=wav_path, tool=tool)
+    session._on_auto_stop = on_auto_stop
+    _start_capture_reader(session, wav_handle)
+    return session
 
 
 def stop_capture(session: CaptureSession) -> str:
     """Stop recording and return the path to the captured WAV file."""
+    _stop_capture_reader(session)
     process = session.process
-    if process.poll() is None:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        if process.poll() is None:
             process.kill()
-            process.wait(timeout=5)
+        process.wait(timeout=5)
 
     stderr = b""
     if process.stderr is not None:

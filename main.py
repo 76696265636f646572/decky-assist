@@ -56,6 +56,7 @@ from lib.voice_models import download_model, list_models
 from lib.voice_stt import (
     CaptureSession,
     VoiceError,
+    get_capture_status,
     start_capture,
     stop_and_transcribe,
     stop_capture,
@@ -166,7 +167,19 @@ class Plugin:
             self._voice_session = None
 
         decky.logger.info("Starting voice capture")
-        self._voice_session = await asyncio.to_thread(start_capture, _runtime_directory())
+        loop = asyncio.get_running_loop()
+
+        def on_auto_stop() -> None:
+            asyncio.run_coroutine_threadsafe(
+                decky.emit("voice_recording_level", {"auto_stopped": True}),
+                loop,
+            )
+
+        self._voice_session = await asyncio.to_thread(
+            start_capture,
+            _runtime_directory(),
+            on_auto_stop,
+        )
         return {"recording": True}
 
     async def stop_voice_recording(self) -> dict:
@@ -180,6 +193,9 @@ class Plugin:
         decky.logger.info("Stopping voice capture and transcribing")
         transcript = await asyncio.to_thread(stop_and_transcribe, session, model_path)
         return {"transcript": transcript, "recording": False}
+
+    async def get_voice_recording_status(self) -> dict:
+        return get_capture_status(self._voice_session)
 
     async def list_voice_models(self) -> dict:
         models = await asyncio.to_thread(list_models, _models_directory())

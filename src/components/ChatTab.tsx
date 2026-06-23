@@ -15,8 +15,10 @@ import {
   ASSISTANT_STREAM_EVENT,
   askAssistant,
   getSettings,
+  getVoiceRecordingStatus,
   startVoiceRecording,
   stopVoiceRecording,
+  VOICE_RECORDING_LEVEL_EVENT,
 } from "../api";
 import { useGameContext } from "../hooks/useGameContext";
 import { useSettingsVersion } from "../hooks/useSettingsVersion";
@@ -25,7 +27,6 @@ import { ReasoningBlock } from "./ReasoningBlock";
 import { TurnActivity } from "./TurnActivity";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
 import { MicLevelMonitor } from "../lib/micLevelMonitor";
-import { VoiceAutoStopMonitor } from "../lib/voiceAutoStop";
 import {
   appendReasoningTurn,
   collapseReasoningTurn,
@@ -36,7 +37,14 @@ import {
   toolCallsFromTurnItems,
   upsertToolTurn,
 } from "../lib/turnItems";
-import type { AssistantStreamEvent, ChatMessage, PluginSettings, ToolCallStep, TurnItem } from "../types";
+import type {
+  AssistantStreamEvent,
+  ChatMessage,
+  PluginSettings,
+  ToolCallStep,
+  TurnItem,
+  VoiceRecordingLevelEvent,
+} from "../types";
 
 const chatShell: CSSProperties = {
   display: "flex",
@@ -327,7 +335,6 @@ export function ChatTab() {
   const recordingRef = useRef(false);
   const finishingRecordingRef = useRef(false);
   const micMonitorRef = useRef<MicLevelMonitor | null>(null);
-  const autoStopRef = useRef<VoiceAutoStopMonitor | null>(null);
   const finishRecordingRef = useRef<(() => Promise<void>) | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageViewportRef = useRef<HTMLDivElement>(null);
@@ -732,7 +739,6 @@ export function ChatTab() {
 
   useEffect(() => {
     return () => {
-      autoStopRef.current?.stop();
       void micMonitorRef.current?.stop();
     };
   }, []);
@@ -743,7 +749,6 @@ export function ChatTab() {
     }
 
     finishingRecordingRef.current = true;
-    autoStopRef.current?.stop();
     recordingRef.current = false;
     setRecording(false);
     await stopMicMonitor();
@@ -777,23 +782,40 @@ export function ChatTab() {
 
   useEffect(() => {
     if (!recording) {
-      autoStopRef.current?.stop();
       return;
     }
 
-    if (!autoStopRef.current) {
-      autoStopRef.current = new VoiceAutoStopMonitor();
-    }
+    let cancelled = false;
 
-    autoStopRef.current.start({
-      getAnalyser: () => micMonitorRef.current?.getAnalyser(),
-      onAutoStop: () => {
+    const handler = (event: VoiceRecordingLevelEvent) => {
+      if (cancelled || !event.auto_stopped) {
+        return;
+      }
+      void finishRecordingRef.current?.();
+    };
+
+    const listener = addEventListener(VOICE_RECORDING_LEVEL_EVENT, handler);
+
+    const pollAutoStop = async () => {
+      try {
+        const status = await getVoiceRecordingStatus();
+        if (cancelled || !status.auto_stopped) {
+          return;
+        }
         void finishRecordingRef.current?.();
-      },
-    });
+      } catch {
+        // Fallback only when push events are missed.
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void pollAutoStop();
+    }, 250);
 
     return () => {
-      autoStopRef.current?.stop();
+      cancelled = true;
+      removeEventListener(VOICE_RECORDING_LEVEL_EVENT, listener);
+      window.clearInterval(interval);
     };
   }, [recording]);
 

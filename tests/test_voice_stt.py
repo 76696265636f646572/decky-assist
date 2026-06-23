@@ -1,6 +1,8 @@
 import json
+import io
 import os
 import struct
+import subprocess
 import wave
 from unittest.mock import MagicMock, patch
 
@@ -10,6 +12,7 @@ from lib.voice_stt import (
     CaptureSession,
     VoiceError,
     _capture_command,
+    _capture_reader_loop,
     _select_capture_tool,
     find_model_files,
     start_capture,
@@ -74,9 +77,9 @@ def test_capture_command_unknown_tool_returns_none():
     assert _capture_command("sox", "/tmp/out.wav") is None
 
 
-def test_select_capture_tool_prefers_parecord():
-    with patch("lib.voice_stt.shutil.which", side_effect=lambda tool: tool == "parecord"):
-        assert _select_capture_tool() == "parecord"
+def test_select_capture_tool_prefers_parec():
+    with patch("lib.voice_stt.shutil.which", side_effect=lambda tool: tool in ("parec", "arecord")):
+        assert _select_capture_tool() == "parec"
 
 
 def test_select_capture_tool_falls_back_to_arecord():
@@ -95,22 +98,45 @@ def test_start_capture_raises_when_no_tool():
             start_capture("/tmp/decky-assist-test")
 
 
+def test_stream_capture_command_parec_is_raw_mono_16k():
+    from lib.voice_stt import _stream_capture_command
+
+    command = _stream_capture_command("parec")
+    assert command is not None
+    assert command[0] == "parec"
+    assert "--record" in command
+    assert "--channels=1" in command
+    assert "--rate=16000" in command
+    assert "--raw" in command
+
+
+def test_stream_capture_command_parec_uses_device():
+    from lib.voice_stt import _stream_capture_command
+
+    command = _stream_capture_command("parec", "mic-source")
+    assert command is not None
+    assert command[-1] == "--device=mic-source"
+
+
 def test_start_capture_launches_subprocess(tmp_path):
     fake_process = MagicMock()
-    with patch("lib.voice_stt._select_capture_tool", return_value="parecord"), patch(
+    with patch("lib.voice_stt._select_capture_tool", return_value="parec"), patch(
         "lib.voice_stt._default_capture_device", return_value="mic-source"
     ), patch("lib.voice_stt._wake_capture_device"), patch(
+        "lib.voice_stt._start_capture_reader"
+    ), patch(
         "lib.voice_stt.subprocess.Popen", return_value=fake_process
     ) as popen:
         session = start_capture(str(tmp_path))
 
-    assert session.tool == "parecord"
+    assert session.tool == "parec"
     assert session.process is fake_process
     assert session.wav_path.endswith("decky-assist-voice.wav")
     popen.assert_called_once()
     _args, kwargs = popen.call_args
+    assert kwargs["stdout"] == subprocess.PIPE
     assert kwargs["env"]["XDG_RUNTIME_DIR"] == f"/run/user/{os.getuid()}"
-    assert _args[0][1] == "--device=mic-source"
+    assert _args[0][-1] == "--device=mic-source"
 
 
 def test_stop_capture_raises_when_no_audio(tmp_path):
@@ -124,7 +150,7 @@ def test_stop_capture_raises_when_no_audio(tmp_path):
     )
     with pytest.raises(VoiceError, match="No audio was captured"):
         stop_capture(session)
-    fake_process.terminate.assert_called_once()
+    assert fake_process.terminate.call_count >= 1
 
 
 def test_stop_capture_raises_for_header_only_wav(tmp_path):
@@ -144,8 +170,9 @@ def test_stop_capture_returns_path_for_recorded_audio(tmp_path):
     fake_process = MagicMock()
     fake_process.poll.return_value = 0  # already exited
     fake_process.stderr = None
-    session = CaptureSession(process=fake_process, wav_path=str(wav_path), tool="arecord")
-    assert stop_capture(session) == str(wav_path)
+    session = CaptureSession(process=fake_process, wav_path=str(wav_path), tool="parec")
+    with patch("lib.voice_stt._stop_capture_reader"):
+        assert stop_capture(session) == str(wav_path)
     fake_process.terminate.assert_not_called()
 
 
@@ -163,6 +190,34 @@ def test_stop_capture_raises_for_silent_audio(tmp_path):
     session = CaptureSession(process=fake_process, wav_path=str(wav_path), tool="parecord")
     with pytest.raises(VoiceError, match="captured silence"):
         stop_capture(session)
+
+
+def test_capture_reader_auto_stops_after_speech(tmp_path):
+    noise = struct.pack("<h", 800) * 1600
+    speech = struct.pack("<h", 12000) * 16000
+    pcm = noise * 5 + speech + noise * 40
+
+    fake_process = MagicMock()
+    fake_process.stdout = io.BytesIO(pcm)
+    fake_process.poll.return_value = None
+    fake_process.stderr = None
+
+    def terminate() -> None:
+        fake_process.poll.return_value = 0
+
+    fake_process.terminate.side_effect = terminate
+
+    wav_path = tmp_path / "voice.wav"
+    session = CaptureSession(process=fake_process, wav_path=str(wav_path), tool="parec")
+    wav_handle = wave.open(str(wav_path), "wb")
+    wav_handle.setnchannels(1)
+    wav_handle.setsampwidth(2)
+    wav_handle.setframerate(16000)
+
+    _capture_reader_loop(session, wav_handle)
+
+    assert session.auto_stopped
+    assert os.path.getsize(wav_path) > 44
 
 
 def test_find_model_files_reads_manifest(tmp_path):
