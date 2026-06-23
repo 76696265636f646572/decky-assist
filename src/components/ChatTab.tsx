@@ -757,8 +757,10 @@ export function ChatTab() {
       const result = await stopVoiceRecording();
       const transcript = (result.transcript ?? "").trim();
       if (transcript) {
-        setQuestion((current) => (current.trim() ? `${current.trim()} ${transcript}` : transcript));
-        focusComposer();
+        // Clear the question 
+        onAsk(transcript);
+        // focusComposer();
+        
       } else {
         toaster.toast({
           title: "No speech detected",
@@ -972,6 +974,7 @@ export function ChatTab() {
             borderColor: includeScreenshot
               ? "rgba(26, 159, 255, 0.5)"
               : "rgba(255, 255, 255, 0.12)",
+            display: voiceActive ? "none" : "block",
           }}
         >
           <FaCamera size={18} />
