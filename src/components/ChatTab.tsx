@@ -9,7 +9,8 @@ import {
   type CSSProperties,
   type KeyboardEventHandler,
 } from "react";
-import { FaCamera, FaImage, FaMicrophone, FaPaperPlane, FaStop } from "react-icons/fa";
+import { FaCamera, FaImage, FaMicrophone, FaPaperPlane } from "react-icons/fa";
+import { ListeningVisualizer } from "./ListeningVisualizer";
 import {
   ASSISTANT_STREAM_EVENT,
   askAssistant,
@@ -23,6 +24,8 @@ import { MarkdownMessage } from "./MarkdownMessage";
 import { ReasoningBlock } from "./ReasoningBlock";
 import { TurnActivity } from "./TurnActivity";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
+import { MicLevelMonitor } from "../lib/micLevelMonitor";
+import { VoiceAutoStopMonitor } from "../lib/voiceAutoStop";
 import {
   appendReasoningTurn,
   collapseReasoningTurn,
@@ -84,11 +87,24 @@ const messageViewport: CSSProperties = {
 const composerRow: CSSProperties = {
   flexShrink: 0,
   display: "flex",
-  alignItems: "flex-end",
+  alignItems: "center",
   gap: "8px",
   padding: "10px 12px",
   borderTop: "1px solid rgba(255, 255, 255, 0.08)",
   background: "rgba(0, 0, 0, 0.2)",
+};
+
+const composerInputWrap: CSSProperties = {
+  flex: 1,
+  minWidth: 0,
+  position: "relative",
+};
+
+const composerOverlay: CSSProperties = {
+  position: "absolute",
+  inset: 0,
+  display: "flex",
+  pointerEvents: "none",
 };
 
 const iconButtonBase: CSSProperties = {
@@ -307,7 +323,12 @@ export function ChatTab() {
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [micMonitorReady, setMicMonitorReady] = useState(false);
   const recordingRef = useRef(false);
+  const finishingRecordingRef = useRef(false);
+  const micMonitorRef = useRef<MicLevelMonitor | null>(null);
+  const autoStopRef = useRef<VoiceAutoStopMonitor | null>(null);
+  const finishRecordingRef = useRef<(() => Promise<void>) | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageViewportRef = useRef<HTMLDivElement>(null);
   const lastScrollKeyRef = useRef("");
@@ -699,52 +720,119 @@ export function ChatTab() {
     });
   }, []);
 
+  const stopMicMonitor = useCallback(async () => {
+    await micMonitorRef.current?.stop();
+    setMicMonitorReady(false);
+  }, []);
+
+  const getMicAnalyser = useCallback(
+    () => (micMonitorReady ? micMonitorRef.current?.getAnalyser() : undefined),
+    [micMonitorReady]
+  );
+
+  useEffect(() => {
+    return () => {
+      autoStopRef.current?.stop();
+      void micMonitorRef.current?.stop();
+    };
+  }, []);
+
+  const finishRecording = useCallback(async () => {
+    if (!recordingRef.current || finishingRecordingRef.current) {
+      return;
+    }
+
+    finishingRecordingRef.current = true;
+    autoStopRef.current?.stop();
+    recordingRef.current = false;
+    setRecording(false);
+    await stopMicMonitor();
+    setTranscribing(true);
+    try {
+      const result = await stopVoiceRecording();
+      const transcript = (result.transcript ?? "").trim();
+      if (transcript) {
+        setQuestion((current) => (current.trim() ? `${current.trim()} ${transcript}` : transcript));
+        focusComposer();
+      } else {
+        toaster.toast({
+          title: "No speech detected",
+          body: "Try again and speak clearly into the microphone.",
+        });
+      }
+    } catch (error) {
+      toaster.toast({
+        title: "Transcription failed",
+        body: String(error),
+      });
+    } finally {
+      setTranscribing(false);
+      finishingRecordingRef.current = false;
+    }
+  }, [focusComposer, stopMicMonitor]);
+
+  useEffect(() => {
+    finishRecordingRef.current = finishRecording;
+  }, [finishRecording]);
+
+  useEffect(() => {
+    if (!recording) {
+      autoStopRef.current?.stop();
+      return;
+    }
+
+    if (!autoStopRef.current) {
+      autoStopRef.current = new VoiceAutoStopMonitor();
+    }
+
+    autoStopRef.current.start({
+      getAnalyser: () => micMonitorRef.current?.getAnalyser(),
+      onAutoStop: () => {
+        void finishRecordingRef.current?.();
+      },
+    });
+
+    return () => {
+      autoStopRef.current?.stop();
+    };
+  }, [recording]);
+
   const onToggleVoice = useCallback(async () => {
     if (busyRef.current || transcribing) {
       return;
     }
 
     if (recordingRef.current) {
-      recordingRef.current = false;
-      setRecording(false);
-      setTranscribing(true);
-      try {
-        const result = await stopVoiceRecording();
-        const transcript = (result.transcript ?? "").trim();
-        if (transcript) {
-          setQuestion((current) => (current.trim() ? `${current.trim()} ${transcript}` : transcript));
-          focusComposer();
-        } else {
-          toaster.toast({
-            title: "No speech detected",
-            body: "Try again and speak clearly into the microphone.",
-          });
-        }
-      } catch (error) {
-        toaster.toast({
-          title: "Transcription failed",
-          body: String(error),
-        });
-      } finally {
-        setTranscribing(false);
-      }
+      await finishRecording();
       return;
     }
 
     try {
       await startVoiceRecording();
+      if (!micMonitorRef.current) {
+        micMonitorRef.current = new MicLevelMonitor();
+      }
+      const monitorReady = await micMonitorRef.current.start();
+      setMicMonitorReady(monitorReady);
       recordingRef.current = true;
       setRecording(true);
     } catch (error) {
+      await stopMicMonitor();
       toaster.toast({
         title: "Could not start recording",
         body: String(error),
       });
     }
-  }, [focusComposer, transcribing]);
+  }, [finishRecording, stopMicMonitor, transcribing]);
 
-  const canSend = Boolean(question.trim()) && !busy;
+  const canSend = Boolean(question.trim()) && !busy && !recording && !transcribing;
   const voiceBusy = busy || transcribing;
+  const voiceActive = recording || transcribing;
+  const micListeningStyle: CSSProperties = {
+    background: "rgba(26, 159, 255, 0.35)",
+    borderColor: "rgba(26, 159, 255, 0.5)",
+    color: "#fff",
+  };
 
   const onComposerKeyDown: KeyboardEventHandler<HTMLInputElement> = (event) => {
     if (event.nativeEvent.isComposing) {
@@ -817,30 +905,19 @@ export function ChatTab() {
         {voiceEnabled ? (
           <button
             type="button"
-            aria-label={
-              recording
-                ? "Stop recording and transcribe"
-                : transcribing
-                  ? "Transcribing"
-                  : "Record a spoken question"
-            }
+            aria-label={recording ? "Stop listening" : transcribing ? "Transcribing" : "Start listening"}
             aria-pressed={recording}
             disabled={voiceBusy && !recording}
-            title={recording ? "Tap to stop" : transcribing ? "Transcribing..." : "Speak"}
+            title={recording ? "Stop listening" : transcribing ? "Transcribing..." : "Start listening"}
             onClick={onToggleVoice}
             style={{
               ...iconButtonBase,
+              ...(recording ? micListeningStyle : {}),
               opacity: voiceBusy && !recording ? 0.4 : 1,
               cursor: voiceBusy && !recording ? "not-allowed" : "pointer",
-              background: recording
-                ? "rgba(255, 76, 76, 0.4)"
-                : iconButtonBase.background,
-              borderColor: recording
-                ? "rgba(255, 76, 76, 0.6)"
-                : "rgba(255, 255, 255, 0.12)",
             }}
           >
-            {recording ? <FaStop size={16} /> : <FaMicrophone size={18} />}
+            <FaMicrophone size={18} />
           </button>
         ) : null}
 
@@ -854,7 +931,7 @@ export function ChatTab() {
                 : "Include screenshot — tap to enable"
           }
           aria-pressed={includeScreenshot}
-          disabled={!screenshotEnabled || busy}
+          disabled={!screenshotEnabled || busy || voiceActive}
           title={
             !screenshotEnabled
               ? "Configure a provider in Settings to enable screenshots"
@@ -865,8 +942,8 @@ export function ChatTab() {
           onClick={() => setIncludeScreenshot((current) => !current)}
           style={{
             ...iconButtonBase,
-            opacity: !screenshotEnabled || busy ? 0.4 : 1,
-            cursor: !screenshotEnabled || busy ? "not-allowed" : "pointer",
+            opacity: !screenshotEnabled || busy || voiceActive ? 0.4 : 1,
+            cursor: !screenshotEnabled || busy || voiceActive ? "not-allowed" : "pointer",
             background: includeScreenshot
               ? "rgba(26, 159, 255, 0.35)"
               : iconButtonBase.background,
@@ -878,15 +955,29 @@ export function ChatTab() {
           <FaCamera size={18} />
         </button>
 
-        <div ref={composerContainerRef} style={{ flex: 1, minWidth: 0 }}>
+        <div ref={composerContainerRef} style={composerInputWrap}>
           <TextField
             label=""
             description=""
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={onComposerKeyDown}
-            style={composerTextField}
+            disabled={voiceActive}
+            style={{
+              ...composerTextField,
+              visibility: voiceActive ? "hidden" : "visible",
+            }}
           />
+          {voiceActive ? (
+            <div style={composerOverlay}>
+              <ListeningVisualizer
+                label={recording ? "Listening" : "Transcribing"}
+                ariaLabel={recording ? "Listening for speech" : "Transcribing speech"}
+                animateBars={recording}
+                getAnalyser={recording && micMonitorReady ? getMicAnalyser : undefined}
+              />
+            </div>
+          ) : null}
         </div>
 
         {!enterToSend ? (
