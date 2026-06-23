@@ -15,6 +15,7 @@ export interface PluginSettings {
   web_tools_enabled: boolean;
   searxng_base_url: string;
   voice_input_enabled: boolean;
+  voice_continue_after_send: boolean;
   voice_model_name: string;
   voice_model_path: string;
 }

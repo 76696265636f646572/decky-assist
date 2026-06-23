@@ -336,6 +336,7 @@ export function ChatTab() {
   const finishingRecordingRef = useRef(false);
   const micMonitorRef = useRef<MicLevelMonitor | null>(null);
   const finishRecordingRef = useRef<(() => Promise<void>) | null>(null);
+  const startVoiceRecordingSessionRef = useRef<(() => Promise<void>) | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageViewportRef = useRef<HTMLDivElement>(null);
   const lastScrollKeyRef = useRef("");
@@ -343,6 +344,7 @@ export function ChatTab() {
   const conversationIdRef = useRef(crypto.randomUUID());
   const lastActivityAtRef = useRef<number | null>(null);
   const busyRef = useRef(false);
+  const transcribingRef = useRef(false);
   const activeRequestIdRef = useRef<string | null>(null);
   const showReasoningRef = useRef(true);
   const prevGameAppIdRef = useRef<number | null | undefined>(undefined);
@@ -375,6 +377,10 @@ export function ChatTab() {
   useEffect(() => {
     busyRef.current = busy;
   }, [busy]);
+
+  useEffect(() => {
+    transcribingRef.current = transcribing;
+  }, [transcribing]);
 
   useEffect(() => {
     showReasoningRef.current = showReasoning;
@@ -576,7 +582,11 @@ export function ChatTab() {
     scrollToBottom(busy);
   }, [messages, busy, scrollToBottom]);
 
-  const onAsk = async (messageText?: string) => {
+  const onAsk = async (
+    messageText?: string,
+    focusComposer: boolean = true,
+    fromVoice: boolean = false
+  ) => {
     const text = (messageText ?? question).trim();
     if (!text) {
       toaster.toast({
@@ -619,9 +629,11 @@ export function ChatTab() {
     const sendScreenshot = includeScreenshot;
 
     setQuestion("");
-    requestAnimationFrame(() => {
-      composerContainerRef.current?.querySelector("input")?.focus();
-    });
+    if (focusComposer) {
+      requestAnimationFrame(() => {
+          composerContainerRef.current?.querySelector("input")?.focus();
+      });
+    }
 
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
@@ -648,6 +660,8 @@ export function ChatTab() {
 
     setMessages((current) => [...current, userMessage, assistantPlaceholder]);
     setBusy(true);
+    busyRef.current = true;
+    let succeeded = false;
 
     try {
       const result = await askAssistant(
@@ -698,6 +712,7 @@ export function ChatTab() {
       );
       setIncludeScreenshot(screenshotOnFollowup);
       lastActivityAtRef.current = Date.now();
+      succeeded = true;
     } catch (error) {
       if (conversationIdRef.current !== conversationIdAtStart) {
         return;
@@ -717,7 +732,16 @@ export function ChatTab() {
       });
     } finally {
       activeRequestIdRef.current = null;
+      busyRef.current = false;
       setBusy(false);
+      if (
+        succeeded &&
+        fromVoice &&
+        settings.voice_continue_after_send &&
+        settings.voice_input_enabled
+      ) {
+        void startVoiceRecordingSessionRef.current?.();
+      }
     }
   };
 
@@ -753,14 +777,12 @@ export function ChatTab() {
     setRecording(false);
     await stopMicMonitor();
     setTranscribing(true);
+    transcribingRef.current = true;
     try {
       const result = await stopVoiceRecording();
       const transcript = (result.transcript ?? "").trim();
       if (transcript) {
-        // Clear the question 
-        onAsk(transcript);
-        // focusComposer();
-        
+        onAsk(transcript, false, true);
       } else {
         toaster.toast({
           title: "No speech detected",
@@ -774,9 +796,10 @@ export function ChatTab() {
       });
     } finally {
       setTranscribing(false);
+      transcribingRef.current = false;
       finishingRecordingRef.current = false;
     }
-  }, [focusComposer, stopMicMonitor]);
+  }, [stopMicMonitor]);
 
   useEffect(() => {
     finishRecordingRef.current = finishRecording;
@@ -821,13 +844,8 @@ export function ChatTab() {
     };
   }, [recording]);
 
-  const onToggleVoice = useCallback(async () => {
-    if (busyRef.current || transcribing) {
-      return;
-    }
-
-    if (recordingRef.current) {
-      await finishRecording();
+  const startVoiceRecordingSession = useCallback(async () => {
+    if (busyRef.current || transcribingRef.current || recordingRef.current) {
       return;
     }
 
@@ -847,7 +865,24 @@ export function ChatTab() {
         body: String(error),
       });
     }
-  }, [finishRecording, stopMicMonitor, transcribing]);
+  }, [stopMicMonitor]);
+
+  useEffect(() => {
+    startVoiceRecordingSessionRef.current = startVoiceRecordingSession;
+  }, [startVoiceRecordingSession]);
+
+  const onToggleVoice = useCallback(async () => {
+    if (busyRef.current || transcribingRef.current) {
+      return;
+    }
+
+    if (recordingRef.current) {
+      await finishRecording();
+      return;
+    }
+
+    await startVoiceRecordingSession();
+  }, [finishRecording, startVoiceRecordingSession]);
 
   const canSend = Boolean(question.trim()) && !busy && !recording && !transcribing;
   const voiceBusy = busy || transcribing;

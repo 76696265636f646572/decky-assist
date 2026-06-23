@@ -15,6 +15,7 @@ DEFAULT_SETTINGS = {
     "web_tools_enabled": False,
     "searxng_base_url": "",
     "voice_input_enabled": False,
+    "voice_continue_after_send": False,
     "voice_model_name": "",
     "voice_model_path": "",
 }
