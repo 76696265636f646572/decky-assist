@@ -101,7 +101,7 @@ interface MarkdownMessageProps {
 
 export function MarkdownMessage({ content }: MarkdownMessageProps) {
   return (
-    <div style={{ lineHeight: 1.45, wordBreak: "break-word" }}>
+    <div style={{ lineHeight: 1.45, wordBreak: "break-word", overflowWrap: "anywhere", maxWidth: "100%", minWidth: 0 }}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
         {content}
       </ReactMarkdown>

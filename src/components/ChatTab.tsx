@@ -32,8 +32,11 @@ import type { AssistantStreamEvent, ChatMessage, PluginSettings, ToolCallStep, T
 const chatShell: CSSProperties = {
   display: "flex",
   flexDirection: "column",
-  minHeight: "420px",
   height: "100%",
+  minHeight: 0,
+  maxHeight: "100%",
+  overflow: "hidden",
+  boxSizing: "border-box",
 };
 
 const gameStrip: CSSProperties = {
@@ -46,20 +49,26 @@ const gameStrip: CSSProperties = {
   borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
   background: "rgba(0, 0, 0, 0.15)",
   minWidth: 0,
+  overflow: "hidden",
 };
 
 const gameStripContext: CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: "8px",
+  flex: 1,
   minWidth: 0,
+  overflow: "hidden",
   fontSize: "0.92em",
   opacity: 0.9,
 };
 
 const messageViewport: CSSProperties = {
   flex: 1,
+  minHeight: 0,
+  minWidth: 0,
   overflowY: "auto",
+  overflowX: "hidden",
   padding: "12px 10px",
   display: "flex",
   flexDirection: "column",
@@ -101,6 +110,7 @@ const bubbleRow = (isUser: boolean): CSSProperties => ({
   flexDirection: "column",
   alignItems: isUser ? "flex-end" : "flex-start",
   maxWidth: "88%",
+  minWidth: 0,
   alignSelf: isUser ? "flex-end" : "flex-start",
 });
 
@@ -123,7 +133,10 @@ const bubbleBody = (isUser: boolean): CSSProperties => ({
     : "rgba(38, 42, 50, 0.92)",
   border: `1px solid ${isUser ? "rgba(26, 159, 255, 0.35)" : "rgba(255, 255, 255, 0.1)"}`,
   lineHeight: 1.45,
+  maxWidth: "100%",
+  minWidth: 0,
   wordBreak: "break-word",
+  overflowWrap: "anywhere",
 });
 
 const emptyState: CSSProperties = {
@@ -136,6 +149,8 @@ const emptyState: CSSProperties = {
   padding: "24px 20px",
   opacity: 0.75,
   gap: "8px",
+  minHeight: 0,
+  minWidth: 0,
 };
 
 const typingDots: CSSProperties = {
@@ -686,7 +701,7 @@ export function ChatTab() {
   };
 
   return (
-    <div style={chatShell}>
+    <div style={{ ...chatShell, width: "100%" }}>
       <div style={gameStrip}>
         <div style={gameStripContext}>
           {gameIconUrl ? (
