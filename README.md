@@ -11,6 +11,7 @@ Ask questions about the game you are playing, with optional screenshot context, 
 - OpenAI-compatible `/v1/chat/completions` and `/v1/models` support
 - Backend-proxied provider calls (API keys stay out of the frontend)
 - Optional screenshot capture (best effort via `grim` on SteamOS)
+- Optional offline voice input: dictate questions, transcribed on-device with sherpa-onnx (Whisper)
 - Configurable spoiler behavior: hint, balanced, or direct
 - Session-only chat history
 
@@ -19,6 +20,7 @@ Ask questions about the game you are playing, with optional screenshot context, 
 - Steam Deck with Decky Loader installed
 - An OpenAI-compatible AI server reachable from the Deck (for example Ollama or LM Studio on the local network)
 - For screenshots: a configured provider endpoint and `grim` available in Game Mode
+- For voice input: a microphone capture tool (`parecord` from pulseaudio-utils or `arecord` from alsa-utils), the vendored `sherpa-onnx` Python package in `py_modules/`, and a Whisper model on the device (see **Voice input**)
 
 ## Development
 
@@ -47,6 +49,28 @@ sudo systemctl restart plugin_loader
 
 No default provider URL is configured; setup is required before asking questions.
 
+## Voice input
+
+Voice input is off by default and fully offline — captured audio is transcribed
+on-device and is never sent to the AI provider. Only the resulting text is sent,
+and only after you submit it.
+
+1. Enable **Voice input** in Settings.
+2. Pick a speech model from the dropdown and tap **Download model**.
+   Models are [sherpa-onnx Whisper](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models)
+   archives (tiny/base, English or multilingual), stored on-device and reused on
+   future launches. Previously downloaded Vosk models are ignored — re-download
+   after upgrading.
+3. Vendor `sherpa-onnx` for Decky's embedded CPython 3.11 before deploying
+   (`pnpm vendor:py` — copies wheels into `py_modules/`, which `main.py` adds
+   to `sys.path`). Ensure `parecord` (or `arecord`) is installed.
+4. In **Chat**, tap the microphone button to start recording, speak, then tap
+   again to stop. The transcript is appended to the composer for review before
+   sending.
+
+> Note: as with other Game Mode microphone tooling on SteamOS, capture is most
+> reliable while a game is running. Verify on real hardware.
+
 ## Manual verification on Steam Deck
 
 1. Install and enable the plugin in Decky.
@@ -57,11 +81,15 @@ No default provider URL is configured; setup is required before asking questions
 6. In **Chat**, ask a text-only question and verify an answer appears with the current game shown.
 7. Enable **Include screenshot** and ask a UI-related question.
 8. Confirm screenshot failures show a clear error instead of crashing the plugin.
+9. (Optional) Enable **Voice input**, pick a language and tap **Download model**,
+   then tap the microphone in Chat, speak a question, and confirm the transcript
+   appears in the composer. Confirm a missing model or microphone shows a clear
+   error.
 
 ## Project layout
 
 - `main.py` — Decky Python backend and RPC entry points
-- `lib/` — provider client, prompts, screenshot capture, defaults
+- `lib/` — provider client, prompts, screenshot capture, voice STT, defaults
 - `src/` — React/TypeScript frontend
 - `tests/` — focused backend unit tests
 

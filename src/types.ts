@@ -14,6 +14,9 @@ export interface PluginSettings {
   show_reasoning: boolean;
   web_tools_enabled: boolean;
   searxng_base_url: string;
+  voice_input_enabled: boolean;
+  voice_model_name: string;
+  voice_model_path: string;
 }
 
 export interface GameContext {
@@ -81,6 +84,37 @@ export interface ToolCallStep {
   output?: string;
   isError?: boolean;
   status: "running" | "complete";
+}
+
+export interface VoiceRecordingResult {
+  recording: boolean;
+  transcript?: string;
+}
+
+export interface VoiceModelInfo {
+  name: string;
+  label: string;
+  language: string;
+  size_mb: number;
+  downloaded: boolean;
+  path: string | null;
+}
+
+export interface VoiceModelsResult {
+  models: VoiceModelInfo[];
+}
+
+export interface VoiceModelDownloadResult {
+  name: string;
+  path: string;
+}
+
+export interface VoiceModelDownloadProgress {
+  name: string;
+  phase?: "download" | "extract";
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number | null;
 }
 
 export interface ScreenshotResult {

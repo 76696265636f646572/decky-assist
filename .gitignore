@@ -8,3 +8,4 @@ __pycache__/
 *.log
 deploy.sh
 deploy-local.sh
+py_modules/

@@ -14,4 +14,7 @@ DEFAULT_SETTINGS = {
     "show_reasoning": True,
     "web_tools_enabled": False,
     "searxng_base_url": "",
+    "voice_input_enabled": False,
+    "voice_model_name": "",
+    "voice_model_path": "",
 }

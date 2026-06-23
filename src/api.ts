@@ -6,9 +6,13 @@ import type {
   ModelsResult,
   PluginSettings,
   ScreenshotResult,
+  VoiceModelDownloadResult,
+  VoiceModelsResult,
+  VoiceRecordingResult,
 } from "./types";
 
 export const ASSISTANT_STREAM_EVENT = "assistant_stream";
+export const VOICE_MODEL_DOWNLOAD_EVENT = "voice_model_download";
 
 export const getSettings = callable<[], PluginSettings>("get_settings");
 export const saveSettings = callable<[PluginSettings], PluginSettings>("save_settings");
@@ -18,6 +22,12 @@ export const testProviderConnection = callable<[], { ok: boolean; message: strin
 );
 export const captureScreenshot = callable<[], ScreenshotResult>("capture_screenshot");
 export const getRunningGame = callable<[], GameContext>("get_running_game");
+export const startVoiceRecording = callable<[], VoiceRecordingResult>("start_voice_recording");
+export const stopVoiceRecording = callable<[], VoiceRecordingResult>("stop_voice_recording");
+export const listVoiceModels = callable<[], VoiceModelsResult>("list_voice_models");
+export const downloadVoiceModel = callable<[name: string], VoiceModelDownloadResult>(
+  "download_voice_model"
+);
 export const askAssistant = callable<
   [
     question: string,

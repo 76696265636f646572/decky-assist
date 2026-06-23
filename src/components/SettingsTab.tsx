@@ -8,16 +8,24 @@ import {
   TextField,
   ToggleField,
 } from "@decky/ui";
-import { toaster } from "@decky/api";
-import { useEffect, useMemo, useState } from "react";
+import { addEventListener, removeEventListener, toaster } from "@decky/api";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  VOICE_MODEL_DOWNLOAD_EVENT,
+  downloadVoiceModel,
   fetchProviderModels,
   getSettings,
+  listVoiceModels,
   saveSettings,
   testProviderConnection,
 } from "../api";
 import { bumpSettingsVersion } from "../lib/settingsVersion";
-import type { PluginSettings, SpoilerMode } from "../types";
+import type {
+  PluginSettings,
+  SpoilerMode,
+  VoiceModelDownloadProgress,
+  VoiceModelInfo,
+} from "../types";
 
 const spoilerOptions: DropdownOption[] = [
   { data: "hint", label: "Spoiler-light hints" },
@@ -50,6 +58,9 @@ const emptySettings: PluginSettings = {
   show_reasoning: true,
   web_tools_enabled: false,
   searxng_base_url: "",
+  voice_input_enabled: false,
+  voice_model_name: "",
+  voice_model_path: "",
 };
 
 interface SettingsTabProps {
@@ -61,6 +72,11 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
   const [models, setModels] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [voiceModels, setVoiceModels] = useState<VoiceModelInfo[]>([]);
+  const [downloadingModel, setDownloadingModel] = useState(false);
+  const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
+  const [downloadPhase, setDownloadPhase] = useState<"download" | "extract">("download");
+  const activeDownloadRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,9 +112,55 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const result = await listVoiceModels();
+        if (!cancelled) {
+          setVoiceModels(result.models);
+        }
+      } catch {
+        // Catalog is optional; voice still works with a manually placed model.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: VoiceModelDownloadProgress) => {
+      if (event.name !== activeDownloadRef.current) {
+        return;
+      }
+      setDownloadPercent(event.percent);
+      setDownloadPhase(event.phase === "extract" ? "extract" : "download");
+    };
+    const listener = addEventListener(VOICE_MODEL_DOWNLOAD_EVENT, handler);
+    return () => {
+      removeEventListener(VOICE_MODEL_DOWNLOAD_EVENT, listener);
+    };
+  }, []);
+
   const modelOptions = useMemo<DropdownOption[]>(
     () => models.map((model) => ({ data: model, label: model })),
     [models]
+  );
+
+  const selectedVoiceModel = settings.voice_model_name;
+  const selectedVoiceModelInfo = useMemo(
+    () => voiceModels.find((model) => model.name === selectedVoiceModel),
+    [voiceModels, selectedVoiceModel]
+  );
+
+  const voiceModelOptions = useMemo<DropdownOption[]>(
+    () =>
+      voiceModels.map((model) => ({
+        data: model.name,
+        label: `${model.label} · ${model.size_mb} MB${model.downloaded ? " ✓" : ""}`,
+      })),
+    [voiceModels]
   );
 
   const screenshotEnabled = Boolean(settings.base_url.trim());
@@ -193,6 +255,63 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
       });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const onSelectVoiceModel = async (option: { data: unknown }) => {
+    const name = String(option.data ?? "");
+    if (!name || name === settings.voice_model_name) {
+      return;
+    }
+    const info = voiceModels.find((model) => model.name === name);
+    // Point transcription at the model only once it is on disk; otherwise clear
+    // the path so a stale model is not used for the newly chosen language.
+    const next = {
+      ...settings,
+      voice_model_name: name,
+      voice_model_path: info?.downloaded && info.path ? info.path : "",
+    };
+    setSettings(next);
+    try {
+      await persist(next);
+    } catch (error) {
+      toaster.toast({ title: "Could not save model", body: String(error) });
+    }
+  };
+
+  const onDownloadVoiceModel = async () => {
+    if (!selectedVoiceModel) {
+      return;
+    }
+    activeDownloadRef.current = selectedVoiceModel;
+    setDownloadPercent(null);
+    setDownloadPhase("download");
+    setDownloadingModel(true);
+    try {
+      const result = await downloadVoiceModel(selectedVoiceModel);
+      const refreshed = await listVoiceModels();
+      setVoiceModels(refreshed.models);
+      const next = {
+        ...settings,
+        voice_model_name: selectedVoiceModel,
+        voice_model_path: result.path,
+      };
+      setSettings(next);
+      await persist(next);
+      toaster.toast({
+        title: "Speech model ready",
+        body: selectedVoiceModelInfo?.label ?? selectedVoiceModel,
+      });
+    } catch (error) {
+      toaster.toast({
+        title: "Download failed",
+        body: String(error),
+      });
+    } finally {
+      setDownloadingModel(false);
+      setDownloadPercent(null);
+      setDownloadPhase("download");
+      activeDownloadRef.current = null;
     }
   };
 
@@ -361,6 +480,84 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             Save Settings
           </ButtonItem>
         </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Voice Input">
+        <PanelSectionRow>
+          <ToggleField
+            label="Enable voice input"
+            description="Show a microphone button in Chat to dictate questions. Audio is transcribed on-device and never sent to the provider."
+            checked={settings.voice_input_enabled}
+            onChange={(checked) => update("voice_input_enabled", checked)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <Dropdown
+            rgOptions={
+              voiceModelOptions.length
+                ? voiceModelOptions
+                : [{ data: "", label: "No models available" }]
+            }
+            selectedOption={selectedVoiceModel}
+            onChange={onSelectVoiceModel}
+            strDefaultLabel="Select a speech model"
+            disabled={!settings.voice_input_enabled || downloadingModel}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={
+              !settings.voice_input_enabled ||
+              downloadingModel ||
+              !selectedVoiceModel ||
+              Boolean(selectedVoiceModelInfo?.downloaded)
+            }
+            onClick={onDownloadVoiceModel}
+          >
+            {downloadingModel
+              ? "Downloading..."
+              : selectedVoiceModelInfo?.downloaded
+                ? "Downloaded"
+                : `Download model (${selectedVoiceModelInfo?.size_mb ?? "?"} MB)`}
+          </ButtonItem>
+        </PanelSectionRow>
+        {downloadingModel ? (
+          <PanelSectionRow>
+            <div style={{ width: "100%" }}>
+              <div style={{ fontSize: "0.82em", opacity: 0.75, marginBottom: "6px" }}>
+                {downloadPhase === "extract"
+                  ? "Extracting… this can take a minute on Steam Deck"
+                  : downloadPercent === null
+                    ? "Downloading…"
+                    : `Downloading… ${Math.round(downloadPercent)}%`}
+              </div>
+              <div
+                style={{
+                  height: "6px",
+                  borderRadius: "3px",
+                  background: "rgba(255, 255, 255, 0.12)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    height: "100%",
+                    width:
+                      downloadPhase === "extract" || downloadPercent === null
+                        ? "100%"
+                        : `${downloadPercent}%`,
+                    background:
+                      downloadPhase === "extract"
+                        ? "rgba(26, 159, 255, 0.45)"
+                        : "rgba(26, 159, 255, 0.8)",
+                    transition: "width 0.2s ease, background 0.2s ease",
+                  }}
+                />
+              </div>
+            </div>
+          </PanelSectionRow>
+        ) : null}
       </PanelSection>
     </>
   );

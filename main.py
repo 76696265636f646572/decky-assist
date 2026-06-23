@@ -33,7 +33,11 @@ except ImportError:  # pragma: no cover - local dev without Decky runtime
             with open(self._path, "w", encoding="utf-8") as handle:
                 json.dump(self._data, handle, indent=2)
 
-sys.path.insert(0, os.path.dirname(__file__))
+_plugin_dir = os.path.dirname(__file__)
+sys.path.insert(0, _plugin_dir)
+_py_modules = os.path.join(_plugin_dir, "py_modules")
+if os.path.isdir(_py_modules):
+    sys.path.insert(0, _py_modules)
 
 from lib.game_detection import detect_running_game
 from lib.prompts import build_system_prompt
@@ -48,6 +52,14 @@ from lib.provider_client import (
 )
 from lib.screenshot import capture_screenshot
 from lib.settings_defaults import DEFAULT_SETTINGS
+from lib.voice_models import download_model, list_models
+from lib.voice_stt import (
+    CaptureSession,
+    VoiceError,
+    start_capture,
+    stop_and_transcribe,
+    stop_capture,
+)
 from tools import create_web_tool_registry
 
 
@@ -67,14 +79,31 @@ def _runtime_directory() -> str:
     )
 
 
+def _plugin_directory() -> str:
+    return (
+        os.environ.get("DECKY_PLUGIN_DIR")
+        or getattr(decky, "DECKY_PLUGIN_DIR", None)
+        or os.path.dirname(__file__)
+    )
+
+
+def _models_directory() -> str:
+    return os.path.join(_runtime_directory(), "models")
+
+
 class Plugin:
     def __init__(self):
         self.settings = SettingsManager(name="settings", settings_directory=_settings_directory())
+        self._voice_session: CaptureSession | None = None
 
     def _get_settings(self) -> dict:
         stored = self.settings.getSetting("settings", DEFAULT_SETTINGS.copy())
         merged = {**DEFAULT_SETTINGS, **stored}
-        return {key: merged[key] for key in DEFAULT_SETTINGS}
+        cleaned = {key: merged[key] for key in DEFAULT_SETTINGS}
+        if str(cleaned.get("voice_model_name", "")).startswith("vosk-"):
+            cleaned["voice_model_name"] = ""
+            cleaned["voice_model_path"] = ""
+        return cleaned
 
     def _save_settings(self, updated: dict) -> dict:
         merged = {**DEFAULT_SETTINGS, **updated}
@@ -123,6 +152,68 @@ class Plugin:
 
     async def get_running_game(self) -> dict:
         return await asyncio.to_thread(detect_running_game)
+
+    async def start_voice_recording(self) -> dict:
+        settings = self._get_settings()
+        if not settings.get("voice_input_enabled"):
+            raise VoiceError("Enable voice input in Settings first.")
+
+        if self._voice_session is not None:
+            try:
+                await asyncio.to_thread(stop_capture, self._voice_session)
+            except VoiceError:
+                pass
+            self._voice_session = None
+
+        decky.logger.info("Starting voice capture")
+        self._voice_session = await asyncio.to_thread(start_capture, _runtime_directory())
+        return {"recording": True}
+
+    async def stop_voice_recording(self) -> dict:
+        session = self._voice_session
+        self._voice_session = None
+        if session is None:
+            return {"transcript": "", "recording": False}
+
+        settings = self._get_settings()
+        model_path = (settings.get("voice_model_path") or "").strip() or None
+        decky.logger.info("Stopping voice capture and transcribing")
+        transcript = await asyncio.to_thread(stop_and_transcribe, session, model_path)
+        return {"transcript": transcript, "recording": False}
+
+    async def list_voice_models(self) -> dict:
+        models = await asyncio.to_thread(list_models, _models_directory())
+        return {"models": models}
+
+    async def download_voice_model(self, name: str) -> dict:
+        settings = self._get_settings()
+        loop = asyncio.get_running_loop()
+
+        def on_progress(phase: str, current: int, total: int) -> None:
+            percent = round(current / total * 100, 1) if phase == "download" and total else None
+            asyncio.run_coroutine_threadsafe(
+                decky.emit(
+                    "voice_model_download",
+                    {
+                        "name": name,
+                        "phase": phase,
+                        "downloaded_bytes": current,
+                        "total_bytes": total,
+                        "percent": percent,
+                    },
+                ),
+                loop,
+            )
+
+        decky.logger.info("Downloading voice model %s", name)
+        path = await asyncio.to_thread(
+            download_model,
+            _models_directory(),
+            name,
+            verify_ssl=bool(settings.get("verify_ssl", True)),
+            on_progress=on_progress,
+        )
+        return {"name": name, "path": path}
 
     async def capture_screenshot(self) -> dict:
         decky.logger.info("Attempting screenshot capture")
@@ -291,9 +382,22 @@ class Plugin:
 
     async def _main(self):
         self.settings.read()
-        decky.logger.info("decky-assist loaded")
+        try:
+            import sherpa_onnx  # noqa: F401 — bundled in py_modules for offline STT
+
+            decky.logger.info("decky-assist loaded (sherpa-onnx available)")
+        except ImportError:
+            decky.logger.info(
+                "decky-assist loaded (sherpa-onnx missing — run pnpm vendor:py before deploy)"
+            )
 
     async def _unload(self):
+        if self._voice_session is not None:
+            try:
+                await asyncio.to_thread(stop_capture, self._voice_session)
+            except VoiceError:
+                pass
+            self._voice_session = None
         decky.logger.info("decky-assist unloading")
 
     async def _uninstall(self):

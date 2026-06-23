@@ -9,8 +9,14 @@ import {
   type CSSProperties,
   type KeyboardEventHandler,
 } from "react";
-import { FaCamera, FaImage, FaPaperPlane } from "react-icons/fa";
-import { ASSISTANT_STREAM_EVENT, askAssistant, getSettings } from "../api";
+import { FaCamera, FaImage, FaMicrophone, FaPaperPlane, FaStop } from "react-icons/fa";
+import {
+  ASSISTANT_STREAM_EVENT,
+  askAssistant,
+  getSettings,
+  startVoiceRecording,
+  stopVoiceRecording,
+} from "../api";
 import { useGameContext } from "../hooks/useGameContext";
 import { useSettingsVersion } from "../hooks/useSettingsVersion";
 import { MarkdownMessage } from "./MarkdownMessage";
@@ -298,6 +304,10 @@ export function ChatTab() {
   const [chatExpiryMinutes, setChatExpiryMinutes] = useState(0);
   const [enterToSend, setEnterToSend] = useState(true);
   const [showReasoning, setShowReasoning] = useState(true);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const recordingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messageViewportRef = useRef<HTMLDivElement>(null);
   const lastScrollKeyRef = useRef("");
@@ -468,10 +478,12 @@ export function ChatTab() {
         setChatExpiryMinutes(settings.chat_expiry_minutes);
         setEnterToSend(settings.enter_to_send !== false);
         setShowReasoning(settings.show_reasoning !== false);
+        setVoiceEnabled(Boolean(settings.voice_input_enabled));
       } catch {
         if (!cancelled) {
           setScreenshotEnabled(false);
           setIncludeScreenshot(false);
+          setVoiceEnabled(false);
         }
       }
     })();
@@ -681,7 +693,58 @@ export function ChatTab() {
     }
   };
 
+  const focusComposer = useCallback(() => {
+    requestAnimationFrame(() => {
+      composerContainerRef.current?.querySelector("input")?.focus();
+    });
+  }, []);
+
+  const onToggleVoice = useCallback(async () => {
+    if (busyRef.current || transcribing) {
+      return;
+    }
+
+    if (recordingRef.current) {
+      recordingRef.current = false;
+      setRecording(false);
+      setTranscribing(true);
+      try {
+        const result = await stopVoiceRecording();
+        const transcript = (result.transcript ?? "").trim();
+        if (transcript) {
+          setQuestion((current) => (current.trim() ? `${current.trim()} ${transcript}` : transcript));
+          focusComposer();
+        } else {
+          toaster.toast({
+            title: "No speech detected",
+            body: "Try again and speak clearly into the microphone.",
+          });
+        }
+      } catch (error) {
+        toaster.toast({
+          title: "Transcription failed",
+          body: String(error),
+        });
+      } finally {
+        setTranscribing(false);
+      }
+      return;
+    }
+
+    try {
+      await startVoiceRecording();
+      recordingRef.current = true;
+      setRecording(true);
+    } catch (error) {
+      toaster.toast({
+        title: "Could not start recording",
+        body: String(error),
+      });
+    }
+  }, [focusComposer, transcribing]);
+
   const canSend = Boolean(question.trim()) && !busy;
+  const voiceBusy = busy || transcribing;
 
   const onComposerKeyDown: KeyboardEventHandler<HTMLInputElement> = (event) => {
     if (event.nativeEvent.isComposing) {
@@ -751,6 +814,36 @@ export function ChatTab() {
       </div>
 
       <div style={composerRow}>
+        {voiceEnabled ? (
+          <button
+            type="button"
+            aria-label={
+              recording
+                ? "Stop recording and transcribe"
+                : transcribing
+                  ? "Transcribing"
+                  : "Record a spoken question"
+            }
+            aria-pressed={recording}
+            disabled={voiceBusy && !recording}
+            title={recording ? "Tap to stop" : transcribing ? "Transcribing..." : "Speak"}
+            onClick={onToggleVoice}
+            style={{
+              ...iconButtonBase,
+              opacity: voiceBusy && !recording ? 0.4 : 1,
+              cursor: voiceBusy && !recording ? "not-allowed" : "pointer",
+              background: recording
+                ? "rgba(255, 76, 76, 0.4)"
+                : iconButtonBase.background,
+              borderColor: recording
+                ? "rgba(255, 76, 76, 0.6)"
+                : "rgba(255, 255, 255, 0.12)",
+            }}
+          >
+            {recording ? <FaStop size={16} /> : <FaMicrophone size={18} />}
+          </button>
+        ) : null}
+
         <button
           type="button"
           aria-label={
