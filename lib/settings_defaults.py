@@ -14,6 +14,8 @@ DEFAULT_SETTINGS = {
     "show_reasoning": True,
     "web_tools_enabled": False,
     "searxng_base_url": "",
+    "game_library_tool_enabled": False,
+    "game_library_filter": "installed",
     "voice_input_enabled": False,
     "voice_continue_after_send": False,
     "voice_follow_up_listen_seconds": 10,

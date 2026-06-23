@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .base import BaseTool, ToolParameter, ToolMetadata, ToolRegistry
+from .library_games import ListLibraryGamesTool
 from .web_fetch import WebFetchTool
 from .web_search import WebSearchTool
 
@@ -48,12 +49,38 @@ def create_web_tool_registry(
     return registry
 
 
+def create_assistant_tool_registry(
+    *,
+    web_tools_enabled: bool = False,
+    searxng_base_url: str | None = None,
+    verify_ssl: bool | None = None,
+    game_library_tool_enabled: bool = False,
+    library_snapshot: list[dict] | None = None,
+) -> ToolRegistry:
+    registry = ToolRegistry()
+
+    if web_tools_enabled:
+        web_registry = create_web_tool_registry(
+            searxng_base_url=searxng_base_url,
+            verify_ssl=verify_ssl,
+        )
+        for tool in web_registry._tools.values():
+            registry.register(tool)
+
+    if game_library_tool_enabled:
+        registry.register(ListLibraryGamesTool(library_snapshot))
+
+    return registry
+
+
 __all__ = [
     "BaseTool",
     "ToolMetadata",
     "ToolParameter",
     "ToolRegistry",
+    "ListLibraryGamesTool",
     "WebFetchTool",
     "WebSearchTool",
+    "create_assistant_tool_registry",
     "create_web_tool_registry",
 ]

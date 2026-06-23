@@ -21,6 +21,7 @@ import {
 } from "../api";
 import { bumpSettingsVersion } from "../lib/settingsVersion";
 import type {
+  GameLibraryFilter,
   PluginSettings,
   SpoilerMode,
   VoiceModelDownloadProgress,
@@ -31,6 +32,11 @@ const spoilerOptions: DropdownOption[] = [
   { data: "hint", label: "Spoiler-light hints" },
   { data: "balanced", label: "Balanced" },
   { data: "direct", label: "Direct answers" },
+];
+
+const gameLibraryFilterOptions: DropdownOption[] = [
+  { data: "installed", label: "Installed games" },
+  { data: "all", label: "All library games" },
 ];
 
 const VOICE_FOLLOW_UP_LISTEN_MIN = 3;
@@ -65,6 +71,8 @@ const emptySettings: PluginSettings = {
   show_reasoning: true,
   web_tools_enabled: false,
   searxng_base_url: "",
+  game_library_tool_enabled: false,
+  game_library_filter: "installed",
   voice_input_enabled: false,
   voice_continue_after_send: false,
   voice_follow_up_listen_seconds: 10,
@@ -426,6 +434,25 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             value={settings.searxng_base_url}
             disabled={!settings.web_tools_enabled}
             onChange={(event) => update("searxng_base_url", event.target.value)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Enable game library tool"
+            description="Allow capable models to search your Steam library during answers."
+            checked={settings.game_library_tool_enabled}
+            onChange={(checked) => update("game_library_tool_enabled", checked)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <Dropdown
+            rgOptions={gameLibraryFilterOptions}
+            selectedOption={settings.game_library_filter}
+            disabled={!settings.game_library_tool_enabled}
+            onChange={(option) =>
+              update("game_library_filter", option.data as GameLibraryFilter)
+            }
+            strDefaultLabel="Library scope"
           />
         </PanelSectionRow>
         <PanelSectionRow>

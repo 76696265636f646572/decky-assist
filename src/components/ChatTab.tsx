@@ -26,6 +26,7 @@ import { MarkdownMessage } from "./MarkdownMessage";
 import { ReasoningBlock } from "./ReasoningBlock";
 import { TurnActivity } from "./TurnActivity";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
+import { listLibraryGames } from "../lib/listLibraryGames";
 import { MicLevelMonitor } from "../lib/micLevelMonitor";
 import {
   appendReasoningTurn,
@@ -666,13 +667,18 @@ export function ChatTab() {
     let succeeded = false;
 
     try {
+      const libraryGames = settings.game_library_tool_enabled
+        ? await listLibraryGames({ filter: settings.game_library_filter })
+        : [];
+
       const result = await askAssistant(
         text,
         sendScreenshot,
         game,
         litellmTrackingEnabled ? conversationIdRef.current : null,
         priorHistory,
-        requestId
+        requestId,
+        libraryGames
       );
       if (conversationIdRef.current !== conversationIdAtStart) {
         return;

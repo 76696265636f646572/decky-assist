@@ -23,6 +23,8 @@ def build_system_prompt(
     spoiler_mode: str,
     game_context: dict[str, Any] | None = None,
     web_tools_enabled: bool = False,
+    game_library_tool_enabled: bool = False,
+    game_library_filter: str = "installed",
 ) -> str:
     mode = spoiler_mode if spoiler_mode in SPOILER_MODES else "hint"
     lines = [
@@ -52,6 +54,17 @@ def build_system_prompt(
             "Web tools are enabled. Call web_search when the answer depends on current information, "
             "patch notes, guides, or facts beyond your training data. Call web_fetch when a specific "
             "URL or search result needs full page details."
+        )
+
+    if game_library_tool_enabled:
+        scope = (
+            "installed games on this device"
+            if game_library_filter == "installed"
+            else "all games in the user's library on this device"
+        )
+        lines.append(
+            "The game library tool is enabled. Call list_library_games to search "
+            f"{scope} when the user asks about games they own, have installed, or want help choosing."
         )
 
     return "\n".join(lines)

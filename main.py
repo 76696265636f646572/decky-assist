@@ -62,7 +62,7 @@ from lib.voice_stt import (
     stop_and_transcribe,
     stop_capture,
 )
-from tools import create_web_tool_registry
+from tools import create_assistant_tool_registry
 
 
 def _settings_directory() -> str:
@@ -265,6 +265,7 @@ class Plugin:
         conversation_id: str | None = None,
         history: list[dict] | None = None,
         request_id: str | None = None,
+        library_games: list[dict] | None = None,
     ) -> dict:
         settings = self._get_settings()
         base_url = settings.get("base_url", "").strip()
@@ -292,10 +293,17 @@ class Plugin:
             context["has_screenshot"] = True
 
         web_tools_enabled = bool(settings.get("web_tools_enabled", False))
+        game_library_tool_enabled = bool(settings.get("game_library_tool_enabled", False))
+        game_library_filter = settings.get("game_library_filter", "installed")
+        if game_library_filter not in ("installed", "all"):
+            game_library_filter = "installed"
+        tools_enabled = web_tools_enabled or game_library_tool_enabled
         system_prompt = build_system_prompt(
             settings.get("spoiler_mode", "hint"),
             context,
             web_tools_enabled,
+            game_library_tool_enabled,
+            game_library_filter,
         )
 
         loop = asyncio.get_running_loop()
@@ -326,10 +334,13 @@ class Plugin:
         reasoning = ""
 
         try:
-            if web_tools_enabled:
-                tool_registry = create_web_tool_registry(
-                    settings.get("searxng_base_url", ""),
+            if tools_enabled:
+                tool_registry = create_assistant_tool_registry(
+                    web_tools_enabled=web_tools_enabled,
+                    searxng_base_url=settings.get("searxng_base_url", ""),
                     verify_ssl=bool(settings.get("verify_ssl", True)),
+                    game_library_tool_enabled=game_library_tool_enabled,
+                    library_snapshot=library_games if game_library_tool_enabled else None,
                 )
                 answer, reasoning = await asyncio.to_thread(
                     stream_chat_completion_with_tools,
@@ -369,10 +380,13 @@ class Plugin:
                 stream_exc,
             )
             try:
-                if web_tools_enabled:
-                    tool_registry = create_web_tool_registry(
-                        settings.get("searxng_base_url", ""),
+                if tools_enabled:
+                    tool_registry = create_assistant_tool_registry(
+                        web_tools_enabled=web_tools_enabled,
+                        searxng_base_url=settings.get("searxng_base_url", ""),
                         verify_ssl=bool(settings.get("verify_ssl", True)),
+                        game_library_tool_enabled=game_library_tool_enabled,
+                        library_snapshot=library_games if game_library_tool_enabled else None,
                     )
                     answer, reasoning = await asyncio.to_thread(
                         chat_completion_with_tools,

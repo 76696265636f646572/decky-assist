@@ -3,6 +3,7 @@ import type {
   AskAssistantResult,
   ChatHistoryMessage,
   GameContext,
+  LibraryGameEntry,
   ModelsResult,
   PluginSettings,
   ScreenshotResult,
@@ -43,6 +44,7 @@ export const askAssistant = callable<
     conversationId: string | null,
     history: ChatHistoryMessage[],
     requestId: string | null,
+    libraryGames: LibraryGameEntry[],
   ],
   AskAssistantResult
 >("ask_assistant");
