@@ -38,18 +38,46 @@ class VoiceModel:
     language: str
     size_mb: int
     whisper_language: str
+    slow_on_steam_deck: bool = False
 
     @property
     def url(self) -> str:
         return f"{_BASE_URL}/sherpa-onnx-{self.name}.tar.bz2"
 
 
-# Whisper tiny/base — fast enough for Steam Deck CPU.
+# Sherpa-onnx Whisper models (smallest → largest). Tiny/base are fastest on Steam Deck CPU.
 VOICE_MODELS: tuple[VoiceModel, ...] = (
-    VoiceModel("whisper-tiny.en", "English — Tiny (fast)", "en", 115, "en"),
-    VoiceModel("whisper-tiny", "Multilingual — Tiny (fast)", "multi", 113, ""),
-    VoiceModel("whisper-base.en", "English — Base", "en", 204, "en"),
-    VoiceModel("whisper-base", "Multilingual — Base", "multi", 203, ""),
+    VoiceModel("whisper-tiny.en", "English — Tiny (fast)", "en", 113, "en"),
+    VoiceModel("whisper-tiny", "Multilingual — Tiny (fast)", "multi", 111, ""),
+    VoiceModel("whisper-base.en", "English — Base", "en", 199, "en"),
+    VoiceModel("whisper-base", "Multilingual — Base", "multi", 198, ""),
+    VoiceModel("whisper-distil-small.en", "English — Distil Small", "en", 432, "en"),
+    VoiceModel("whisper-small.en", "English — Small", "en", 606, "en"),
+    VoiceModel("whisper-small", "Multilingual — Small", "multi", 610, ""),
+    VoiceModel("whisper-turbo", "Multilingual — Turbo", "multi", 538, ""),
+    VoiceModel("whisper-distil-medium.en", "English — Distil Medium", "en", 960, "en"),
+    VoiceModel("whisper-distil-large-v2", "Multilingual — Distil Large v2", "multi", 550, ""),
+    VoiceModel("whisper-distil-large-v3", "Multilingual — Distil Large v3", "multi", 505, ""),
+    VoiceModel("whisper-distil-large-v3.5", "Multilingual — Distil Large v3.5", "multi", 504, ""),
+    VoiceModel("whisper-large-v1", "Multilingual — Large v1", "multi", 1017, ""),
+    VoiceModel("whisper-large-v2", "Multilingual — Large v2", "multi", 1082, ""),
+    VoiceModel("whisper-large-v3", "Multilingual — Large v3", "multi", 1019, ""),
+    VoiceModel(
+        "whisper-medium.en",
+        "English — Medium",
+        "en",
+        1818,
+        "en",
+        slow_on_steam_deck=True,
+    ),
+    VoiceModel(
+        "whisper-medium",
+        "Multilingual — Medium",
+        "multi",
+        1842,
+        "",
+        slow_on_steam_deck=True,
+    ),
 )
 
 _MODELS_BY_NAME = {model.name: model for model in VOICE_MODELS}
@@ -116,6 +144,7 @@ def list_models(models_root: str) -> list[dict]:
                 "label": model.label,
                 "language": model.language,
                 "size_mb": model.size_mb,
+                "slow_on_steam_deck": model.slow_on_steam_deck,
                 "downloaded": downloaded,
                 "path": model_install_dir(models_root, model.name) if downloaded else None,
             }

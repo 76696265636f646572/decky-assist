@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .base import BaseTool, ToolMetadata, ToolParameter
+from .library_context import LibraryToolContext
 
 MAX_LIMIT = 50
 DEFAULT_LIMIT = 20
@@ -15,7 +16,9 @@ class ListLibraryGamesTool(BaseTool):
         name="list_library_games",
         description=(
             "Search the user's Steam library on this device. "
-            "Use when the user asks about games they own or have installed."
+            "Always format results as a numbered list so the user can follow up with "
+            "'launch game 2' or 'launch game [name]'. "
+            "Use when the user asks about games they own, have installed, or want help choosing."
         ),
         category="library",
         icon="library",
@@ -37,8 +40,8 @@ class ListLibraryGamesTool(BaseTool):
         ),
     ]
 
-    def __init__(self, library_snapshot: list[dict[str, Any]] | None = None):
-        self._library = library_snapshot or []
+    def __init__(self, context: LibraryToolContext):
+        self._context = context
 
     def status_label(self, arguments: dict[str, Any]) -> str:
         query = str(arguments.get("query") or "").strip()
@@ -47,7 +50,7 @@ class ListLibraryGamesTool(BaseTool):
         return "Listing library games"
 
     def execute(self, arguments: dict[str, Any]) -> str:
-        if not self._library:
+        if not self._context.snapshot:
             return "Library unavailable or empty on this device."
 
         query = str(arguments.get("query") or "").strip().lower()
@@ -57,7 +60,7 @@ class ListLibraryGamesTool(BaseTool):
             limit = DEFAULT_LIMIT
         limit = max(1, min(limit, MAX_LIMIT))
 
-        games = self._library
+        games = self._context.snapshot
         if query:
             games = [
                 game
@@ -66,21 +69,25 @@ class ListLibraryGamesTool(BaseTool):
             ]
 
         games = games[:limit]
+        self._context.last_listed_games = list(games)
 
         if not games:
             if query:
                 return f'No library games matched "{query}".'
             return "No library games matched the request."
 
-        lines = [f"Library games ({len(games)} shown):"]
-        for game in games:
+        lines = [
+            f"Library games ({len(games)} shown):",
+            "Reply with the number or game name to launch (e.g. launch game 2 or launch Hades).",
+        ]
+        for index, game in enumerate(games, start=1):
             app_id = game.get("app_id")
             title = str(game.get("title") or "Unknown")
             installed = bool(game.get("installed"))
             status = "installed" if installed else "not installed"
             if app_id is not None:
-                lines.append(f"- {title} ({app_id}, {status})")
+                lines.append(f"{index}. {title} ({app_id}, {status})")
             else:
-                lines.append(f"- {title} ({status})")
+                lines.append(f"{index}. {title} ({status})")
 
         return "\n".join(lines)

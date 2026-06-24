@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from .base import BaseTool, ToolParameter, ToolMetadata, ToolRegistry
+from .library_context import LibraryToolContext
 from .library_games import ListLibraryGamesTool
+from .launch_game import LaunchGameTool
 from .web_fetch import WebFetchTool
 from .web_search import WebSearchTool
 
@@ -55,7 +58,9 @@ def create_assistant_tool_registry(
     searxng_base_url: str | None = None,
     verify_ssl: bool | None = None,
     game_library_tool_enabled: bool = False,
+    game_launch_tool_enabled: bool = False,
     library_snapshot: list[dict] | None = None,
+    launch_game: Callable[[int], None] | None = None,
 ) -> ToolRegistry:
     registry = ToolRegistry()
 
@@ -68,7 +73,10 @@ def create_assistant_tool_registry(
             registry.register(tool)
 
     if game_library_tool_enabled:
-        registry.register(ListLibraryGamesTool(library_snapshot))
+        library_context = LibraryToolContext(library_snapshot)
+        registry.register(ListLibraryGamesTool(library_context))
+        if game_launch_tool_enabled:
+            registry.register(LaunchGameTool(library_context, launch_game=launch_game))
 
     return registry
 
@@ -78,6 +86,8 @@ __all__ = [
     "ToolMetadata",
     "ToolParameter",
     "ToolRegistry",
+    "LibraryToolContext",
+    "LaunchGameTool",
     "ListLibraryGamesTool",
     "WebFetchTool",
     "WebSearchTool",

@@ -16,6 +16,7 @@ DEFAULT_SETTINGS = {
     "searxng_base_url": "",
     "game_library_tool_enabled": False,
     "game_library_filter": "installed",
+    "game_launch_tool_enabled": False,
     "voice_input_enabled": False,
     "voice_continue_after_send": False,
     "voice_follow_up_listen_seconds": 10,

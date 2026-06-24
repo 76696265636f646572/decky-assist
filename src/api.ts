@@ -14,6 +14,7 @@ import type {
 } from "./types";
 
 export const ASSISTANT_STREAM_EVENT = "assistant_stream";
+export const LAUNCH_STEAM_GAME_EVENT = "launch_steam_game";
 export const VOICE_MODEL_DOWNLOAD_EVENT = "voice_model_download";
 export const VOICE_RECORDING_LEVEL_EVENT = "voice_recording_level";
 

@@ -73,6 +73,7 @@ const emptySettings: PluginSettings = {
   searxng_base_url: "",
   game_library_tool_enabled: false,
   game_library_filter: "installed",
+  game_launch_tool_enabled: false,
   voice_input_enabled: false,
   voice_continue_after_send: false,
   voice_follow_up_listen_seconds: 10,
@@ -395,7 +396,7 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
         </PanelSectionRow>
       </PanelSection>
 
-      <PanelSection title="Assistant Behavior">
+      <PanelSection title="Chat">
         <PanelSectionRow>
           <Dropdown
             rgOptions={spoilerOptions}
@@ -419,6 +420,58 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             onChange={(checked) => update("show_reasoning", checked)}
           />
         </PanelSectionRow>
+        <PanelSectionRow>
+          <div style={{ maxWidth: "280px", width: "100%" }}>
+            <SliderField
+              layout="below"
+              label="Clear chat after inactivity"
+              description={`Clear history after this long without messages in the current chat session. Currently ${formatChatExpiryLabel(settings.chat_expiry_minutes).toLowerCase()}.`}
+              value={settings.chat_expiry_minutes}
+              min={0}
+              max={240}
+              step={15}
+              showValue={false}
+              notchTicksVisible={false}
+              notchLabels={[
+                { notchIndex: 0, label: "Off", value: 0 },
+                { notchIndex: 16, label: "4h", value: 240 },
+              ]}
+              onChange={(value) => update("chat_expiry_minutes", value)}
+            />
+          </div>
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Screenshots">
+        <PanelSectionRow>
+          <ToggleField
+            label="Include screenshot by default"
+            description={
+              screenshotEnabled
+                ? "New questions will start with screenshot enabled."
+                : "Configure a provider base URL to enable screenshot defaults."
+            }
+            checked={settings.screenshot_default}
+            disabled={!screenshotEnabled}
+            onChange={(checked) => update("screenshot_default", checked)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Include screenshot on follow-up messages"
+            description={
+              screenshotEnabled
+                ? "Default camera state for follow-up messages. You can still toggle the camera per message in chat."
+                : "Configure a provider base URL to enable screenshot options."
+            }
+            checked={settings.screenshot_on_followup}
+            disabled={!screenshotEnabled}
+            onChange={(checked) => update("screenshot_on_followup", checked)}
+          />
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Tools">
         <PanelSectionRow>
           <ToggleField
             label="Enable web tools"
@@ -445,70 +498,25 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
           />
         </PanelSectionRow>
         <PanelSectionRow>
-          <Dropdown
-            rgOptions={gameLibraryFilterOptions}
-            selectedOption={settings.game_library_filter}
-            disabled={!settings.game_library_tool_enabled}
-            onChange={(option) =>
-              update("game_library_filter", option.data as GameLibraryFilter)
-            }
-            strDefaultLabel="Library scope"
-          />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ToggleField
-            label="Include screenshot by default"
-            description={
-              screenshotEnabled
-                ? "New questions will start with screenshot enabled."
-                : "Configure a provider base URL to enable screenshot defaults."
-            }
-            checked={settings.screenshot_default}
-            disabled={!screenshotEnabled}
-            onChange={(checked) => update("screenshot_default", checked)}
-          />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <div style={{ maxWidth: "280px", width: "100%" }}>
-            <div style={{ marginBottom: "2px" }}>Clear chat after inactivity</div>
-            <div
-              style={{
-                fontSize: "0.82em",
-                opacity: 0.75,
-                marginBottom: "10px",
-              }}
-            >
-              {formatChatExpiryLabel(settings.chat_expiry_minutes)}
-            </div>
-            <SliderField
-              layout="below"
-              label=""
-              description="Clear history after this long without messages in the current chat session."
-              value={settings.chat_expiry_minutes}
-              min={0}
-              max={240}
-              step={15}
-              showValue={false}
-              notchTicksVisible={false}
-              notchLabels={[
-                { notchIndex: 0, label: "Off", value: 0 },
-                { notchIndex: 16, label: "4h", value: 240 },
-              ]}
-              onChange={(value) => update("chat_expiry_minutes", value)}
+          <div style={{ marginTop: "12px", width: "100%" }}>
+            <Dropdown
+              rgOptions={gameLibraryFilterOptions}
+              selectedOption={settings.game_library_filter}
+              disabled={!settings.game_library_tool_enabled}
+              onChange={(option) =>
+                update("game_library_filter", option.data as GameLibraryFilter)
+              }
+              strDefaultLabel="Library scope"
             />
           </div>
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
-            label="Include screenshot on follow-up messages"
-            description={
-              screenshotEnabled
-                ? "Default camera state for follow-up messages. You can still toggle the camera per message in chat."
-                : "Configure a provider base URL to enable screenshot options."
-            }
-            checked={settings.screenshot_on_followup}
-            disabled={!screenshotEnabled}
-            onChange={(checked) => update("screenshot_on_followup", checked)}
+            label="Enable launch game tool"
+            description="Let the assistant launch games by name or by number from a library list."
+            checked={settings.game_launch_tool_enabled}
+            disabled={!settings.game_library_tool_enabled}
+            onChange={(checked) => update("game_launch_tool_enabled", checked)}
           />
         </PanelSectionRow>
       </PanelSection>
@@ -527,13 +535,7 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             <PanelSectionRow>
               <div style={{ width: "100%" }}>
                 <div style={{ marginBottom: "2px" }}>Speech model</div>
-                <div
-                  style={{
-                    fontSize: "0.82em",
-                    opacity: 0.75,
-                    marginBottom: "10px",
-                  }}
-                >
+                <div style={{ marginBottom: "10px" }}>
                   On-device Whisper model for dictation. Download the model once before your first
                   voice message.
                 </div>
@@ -548,23 +550,31 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
                   strDefaultLabel="Select a speech model"
                   disabled={downloadingModel}
                 />
-                <div style={{ marginTop: "10px" }}>
-                  <ButtonItem
-                    layout="below"
-                    disabled={
-                      downloadingModel ||
-                      !selectedVoiceModel ||
-                      Boolean(selectedVoiceModelInfo?.downloaded)
-                    }
-                    onClick={onDownloadVoiceModel}
+                {selectedVoiceModelInfo?.slow_on_steam_deck ? (
+                  <div
+                    style={{
+                      fontSize: "0.82em",
+                      opacity: 0.75,
+                      marginTop: "8px",
+                    }}
                   >
-                    {downloadingModel
-                      ? "Downloading..."
-                      : selectedVoiceModelInfo?.downloaded
-                        ? "Downloaded"
+                    Whisper Medium can be slow to transcribe on Steam Deck. Tiny, Base, or Small
+                    models are faster if latency matters.
+                  </div>
+                ) : null}
+                {!selectedVoiceModelInfo?.downloaded || downloadingModel ? (
+                  <div style={{ marginTop: "10px" }}>
+                    <ButtonItem
+                      layout="below"
+                      disabled={downloadingModel || !selectedVoiceModel}
+                      onClick={onDownloadVoiceModel}
+                    >
+                      {downloadingModel
+                        ? "Downloading..."
                         : `Download model (${selectedVoiceModelInfo?.size_mb ?? "?"} MB)`}
-                  </ButtonItem>
-                </div>
+                    </ButtonItem>
+                  </div>
+                ) : null}
                 {downloadingModel ? (
                   <div style={{ marginTop: "10px" }}>
                     <div style={{ fontSize: "0.82em", opacity: 0.75, marginBottom: "6px" }}>

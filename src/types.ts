@@ -24,6 +24,7 @@ export interface PluginSettings {
   searxng_base_url: string;
   game_library_tool_enabled: boolean;
   game_library_filter: GameLibraryFilter;
+  game_launch_tool_enabled: boolean;
   voice_input_enabled: boolean;
   voice_continue_after_send: boolean;
   voice_follow_up_listen_seconds: number;
@@ -119,6 +120,7 @@ export interface VoiceModelInfo {
   label: string;
   language: string;
   size_mb: number;
+  slow_on_steam_deck: boolean;
   downloaded: boolean;
   path: string | null;
 }
