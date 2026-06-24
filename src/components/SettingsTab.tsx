@@ -276,6 +276,26 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
     }
   };
 
+  const onGameLibraryFilterChange = async (option: { data: unknown }) => {
+    const filter = String(option.data ?? "");
+    if (filter !== "installed" && filter !== "all") {
+      return;
+    }
+    if (filter === settings.game_library_filter) {
+      return;
+    }
+    const next = { ...settings, game_library_filter: filter as GameLibraryFilter };
+    setSettings(next);
+    try {
+      await persist(next);
+    } catch (error) {
+      toaster.toast({
+        title: "Could not save library scope",
+        body: String(error),
+      });
+    }
+  };
+
   const onSelectVoiceModel = async (option: { data: unknown }) => {
     const name = String(option.data ?? "");
     if (!name || name === settings.voice_model_name) {
@@ -503,9 +523,7 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
               rgOptions={gameLibraryFilterOptions}
               selectedOption={settings.game_library_filter}
               disabled={!settings.game_library_tool_enabled}
-              onChange={(option) =>
-                update("game_library_filter", option.data as GameLibraryFilter)
-              }
+              onChange={onGameLibraryFilterChange}
               strDefaultLabel="Library scope"
             />
           </div>

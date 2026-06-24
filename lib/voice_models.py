@@ -59,9 +59,9 @@ VOICE_MODELS: tuple[VoiceModel, ...] = (
     VoiceModel("whisper-distil-large-v2", "Multilingual — Distil Large v2", "multi", 550, ""),
     VoiceModel("whisper-distil-large-v3", "Multilingual — Distil Large v3", "multi", 505, ""),
     VoiceModel("whisper-distil-large-v3.5", "Multilingual — Distil Large v3.5", "multi", 504, ""),
-    VoiceModel("whisper-large-v1", "Multilingual — Large v1", "multi", 1017, ""),
-    VoiceModel("whisper-large-v2", "Multilingual — Large v2", "multi", 1082, ""),
-    VoiceModel("whisper-large-v3", "Multilingual — Large v3", "multi", 1019, ""),
+    VoiceModel("whisper-large-v1", "Multilingual — Large v1", "multi", 1017, "", slow_on_steam_deck=True),
+    VoiceModel("whisper-large-v2", "Multilingual — Large v2", "multi", 1082, "", slow_on_steam_deck=True),
+    VoiceModel("whisper-large-v3", "Multilingual — Large v3", "multi", 1019, "", slow_on_steam_deck=True),
     VoiceModel(
         "whisper-medium.en",
         "English — Medium",
