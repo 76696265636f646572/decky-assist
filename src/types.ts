@@ -1,5 +1,13 @@
 export type SpoilerMode = "hint" | "balanced" | "direct";
 
+export type GameLibraryFilter = "installed" | "all";
+
+export interface LibraryGameEntry {
+  app_id: number;
+  title: string;
+  installed: boolean;
+}
+
 export interface PluginSettings {
   base_url: string;
   api_key: string;
@@ -14,6 +22,9 @@ export interface PluginSettings {
   show_reasoning: boolean;
   web_tools_enabled: boolean;
   searxng_base_url: string;
+  game_library_tool_enabled: boolean;
+  game_library_filter: GameLibraryFilter;
+  game_launch_tool_enabled: boolean;
   voice_input_enabled: boolean;
   voice_continue_after_send: boolean;
   voice_follow_up_listen_seconds: number;
@@ -109,6 +120,7 @@ export interface VoiceModelInfo {
   label: string;
   language: string;
   size_mb: number;
+  slow_on_steam_deck: boolean;
   downloaded: boolean;
   path: string | null;
 }

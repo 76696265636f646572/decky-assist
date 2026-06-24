@@ -23,6 +23,9 @@ def build_system_prompt(
     spoiler_mode: str,
     game_context: dict[str, Any] | None = None,
     web_tools_enabled: bool = False,
+    game_library_tool_enabled: bool = False,
+    game_library_filter: str = "installed",
+    game_launch_tool_enabled: bool = False,
 ) -> str:
     mode = spoiler_mode if spoiler_mode in SPOILER_MODES else "hint"
     lines = [
@@ -34,11 +37,14 @@ def build_system_prompt(
     ]
 
     if game_context:
-        title = game_context.get("title") or "Unknown"
+        title = (game_context.get("title") or "").strip()
         app_id = game_context.get("app_id")
-        if app_id is not None:
-            lines.append(f"Current game: {title} (Steam app ID: {app_id}).")
-        else:
+        if title.lower() == "no game detected" and not app_id:
+            pass
+        elif app_id is not None:
+            display_title = title or "Unknown"
+            lines.append(f"Current game: {display_title} (Steam app ID: {app_id}).")
+        elif title:
             lines.append(f"Current game: {title}.")
 
     if game_context and game_context.get("has_screenshot"):
@@ -53,5 +59,23 @@ def build_system_prompt(
             "patch notes, guides, or facts beyond your training data. Call web_fetch when a specific "
             "URL or search result needs full page details."
         )
+
+    if game_library_tool_enabled:
+        scope = (
+            "installed games on this device"
+            if game_library_filter == "installed"
+            else "all games in the user's library on this device"
+        )
+        lines.append(
+            "The game library tool is enabled. Call list_library_games to search "
+            f"{scope}. Present its results to the user as a numbered list so they can "
+            "say 'launch game 2' or 'launch game [name]'."
+        )
+        if game_launch_tool_enabled:
+            lines.append(
+                "The launch_game tool is enabled. When the user asks to launch, open, "
+                "or start a game, call launch_game with list_index from the latest "
+                "list_library_games result, or with title or app_id."
+            )
 
     return "\n".join(lines)

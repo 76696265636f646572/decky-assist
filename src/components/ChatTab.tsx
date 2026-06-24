@@ -26,6 +26,9 @@ import { MarkdownMessage } from "./MarkdownMessage";
 import { ReasoningBlock } from "./ReasoningBlock";
 import { TurnActivity } from "./TurnActivity";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
+import { resolveGameContext } from "../lib/resolveGameContext";
+import { listLibraryGames } from "../lib/listLibraryGames";
+import { appIdFromLaunchTool, handleLaunchRequest } from "../lib/launchSteamGame";
 import { MicLevelMonitor } from "../lib/micLevelMonitor";
 import {
   appendReasoningTurn,
@@ -420,6 +423,13 @@ export function ChatTab() {
         return;
       }
 
+      if (event.type === "tool_result" && event.name === "launch_game" && !event.is_error) {
+        const appId = appIdFromLaunchTool(event.input, event.output);
+        if (appId) {
+          void handleLaunchRequest(appId);
+        }
+      }
+
       setMessages((current) =>
         current.map((message) => {
           if (!message.isStreaming) {
@@ -666,13 +676,20 @@ export function ChatTab() {
     let succeeded = false;
 
     try {
+      const libraryGames = settings.game_library_tool_enabled
+        ? await listLibraryGames({ filter: settings.game_library_filter })
+        : [];
+
+      const gameContext = await resolveGameContext();
+
       const result = await askAssistant(
         text,
         sendScreenshot,
-        game,
+        gameContext,
         litellmTrackingEnabled ? conversationIdRef.current : null,
         priorHistory,
-        requestId
+        requestId,
+        libraryGames
       );
       if (conversationIdRef.current !== conversationIdAtStart) {
         return;

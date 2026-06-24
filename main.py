@@ -39,6 +39,7 @@ _py_modules = os.path.join(_plugin_dir, "py_modules")
 if os.path.isdir(_py_modules):
     sys.path.insert(0, _py_modules)
 
+from lib.game_context import enrich_game_context
 from lib.game_detection import detect_running_game
 from lib.prompts import build_system_prompt
 from lib.provider_client import (
@@ -62,7 +63,7 @@ from lib.voice_stt import (
     stop_and_transcribe,
     stop_capture,
 )
-from tools import create_web_tool_registry
+from tools import create_assistant_tool_registry
 
 
 def _settings_directory() -> str:
@@ -264,6 +265,7 @@ class Plugin:
         conversation_id: str | None = None,
         history: list[dict] | None = None,
         request_id: str | None = None,
+        library_games: list[dict] | None = None,
     ) -> dict:
         settings = self._get_settings()
         base_url = settings.get("base_url", "").strip()
@@ -286,15 +288,24 @@ class Plugin:
             image_base64 = screenshot.get("image_base64")
             used_screenshot = True
 
-        context = dict(game_context or {})
+        context = enrich_game_context(game_context)
         if used_screenshot:
             context["has_screenshot"] = True
 
         web_tools_enabled = bool(settings.get("web_tools_enabled", False))
+        game_library_tool_enabled = bool(settings.get("game_library_tool_enabled", False))
+        game_launch_tool_enabled = bool(settings.get("game_launch_tool_enabled", False))
+        game_library_filter = settings.get("game_library_filter", "installed")
+        if game_library_filter not in ("installed", "all"):
+            game_library_filter = "installed"
+        tools_enabled = web_tools_enabled or game_library_tool_enabled
         system_prompt = build_system_prompt(
             settings.get("spoiler_mode", "hint"),
             context,
             web_tools_enabled,
+            game_library_tool_enabled,
+            game_library_filter,
+            game_launch_tool_enabled,
         )
 
         loop = asyncio.get_running_loop()
@@ -321,14 +332,28 @@ class Plugin:
                 loop,
             )
 
+        def request_launch(app_id: int) -> None:
+            decky.logger.info("Requesting Steam launch for app_id=%s", app_id)
+            asyncio.run_coroutine_threadsafe(
+                decky.emit("launch_steam_game", {"app_id": app_id}),
+                loop,
+            )
+
+        launch_game_handler = request_launch if game_launch_tool_enabled else None
+
         answer = ""
         reasoning = ""
 
         try:
-            if web_tools_enabled:
-                tool_registry = create_web_tool_registry(
-                    settings.get("searxng_base_url", ""),
+            if tools_enabled:
+                tool_registry = create_assistant_tool_registry(
+                    web_tools_enabled=web_tools_enabled,
+                    searxng_base_url=settings.get("searxng_base_url", ""),
                     verify_ssl=bool(settings.get("verify_ssl", True)),
+                    game_library_tool_enabled=game_library_tool_enabled,
+                    game_launch_tool_enabled=game_launch_tool_enabled,
+                    library_snapshot=library_games if game_library_tool_enabled else None,
+                    launch_game=launch_game_handler,
                 )
                 answer, reasoning = await asyncio.to_thread(
                     stream_chat_completion_with_tools,
@@ -368,10 +393,15 @@ class Plugin:
                 stream_exc,
             )
             try:
-                if web_tools_enabled:
-                    tool_registry = create_web_tool_registry(
-                        settings.get("searxng_base_url", ""),
+                if tools_enabled:
+                    tool_registry = create_assistant_tool_registry(
+                        web_tools_enabled=web_tools_enabled,
+                        searxng_base_url=settings.get("searxng_base_url", ""),
                         verify_ssl=bool(settings.get("verify_ssl", True)),
+                        game_library_tool_enabled=game_library_tool_enabled,
+                        game_launch_tool_enabled=game_launch_tool_enabled,
+                        library_snapshot=library_games if game_library_tool_enabled else None,
+                        launch_game=launch_game_handler,
                     )
                     answer, reasoning = await asyncio.to_thread(
                         chat_completion_with_tools,
