@@ -676,9 +676,10 @@ export function ChatTab() {
     let succeeded = false;
 
     try {
-      const libraryGames = settings.game_library_tool_enabled
-        ? await listLibraryGames({ filter: settings.game_library_filter })
-        : [];
+      const libraryGames =
+        settings.installed_games_tool_enabled || settings.owned_games_tool_enabled
+          ? await listLibraryGames({ filter: "all" })
+          : [];
 
       const gameContext = await resolveGameContext();
 

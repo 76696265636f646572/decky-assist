@@ -1,6 +1,7 @@
 import {
   ButtonItem,
   Dropdown,
+  DropdownItem,
   DropdownOption,
   PanelSection,
   PanelSectionRow,
@@ -21,7 +22,6 @@ import {
 } from "../api";
 import { bumpSettingsVersion } from "../lib/settingsVersion";
 import type {
-  GameLibraryFilter,
   PluginSettings,
   SpoilerMode,
   VoiceModelDownloadProgress,
@@ -32,11 +32,6 @@ const spoilerOptions: DropdownOption[] = [
   { data: "hint", label: "Spoiler-light hints" },
   { data: "balanced", label: "Balanced" },
   { data: "direct", label: "Direct answers" },
-];
-
-const gameLibraryFilterOptions: DropdownOption[] = [
-  { data: "installed", label: "Installed games" },
-  { data: "all", label: "All library games" },
 ];
 
 const VOICE_FOLLOW_UP_LISTEN_MIN = 3;
@@ -71,8 +66,8 @@ const emptySettings: PluginSettings = {
   show_reasoning: true,
   web_tools_enabled: false,
   searxng_base_url: "",
-  game_library_tool_enabled: false,
-  game_library_filter: "installed",
+  installed_games_tool_enabled: false,
+  owned_games_tool_enabled: false,
   game_launch_tool_enabled: false,
   voice_input_enabled: false,
   voice_continue_after_send: false,
@@ -273,26 +268,6 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
       });
     } finally {
       setBusy(false);
-    }
-  };
-
-  const onGameLibraryFilterChange = async (option: { data: unknown }) => {
-    const filter = String(option.data ?? "");
-    if (filter !== "installed" && filter !== "all") {
-      return;
-    }
-    if (filter === settings.game_library_filter) {
-      return;
-    }
-    const next = { ...settings, game_library_filter: filter as GameLibraryFilter };
-    setSettings(next);
-    try {
-      await persist(next);
-    } catch (error) {
-      toaster.toast({
-        title: "Could not save library scope",
-        body: String(error),
-      });
     }
   };
 
@@ -511,29 +486,26 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
-            label="Enable game library tool"
-            description="Allow capable models to search your Steam library during answers."
-            checked={settings.game_library_tool_enabled}
-            onChange={(checked) => update("game_library_tool_enabled", checked)}
+            label="Enable installed games tool"
+            description="Let the assistant search games installed on this Steam Deck."
+            checked={settings.installed_games_tool_enabled}
+            onChange={(checked) => update("installed_games_tool_enabled", checked)}
           />
         </PanelSectionRow>
         <PanelSectionRow>
-          <div style={{ marginTop: "12px", width: "100%" }}>
-            <Dropdown
-              rgOptions={gameLibraryFilterOptions}
-              selectedOption={settings.game_library_filter}
-              disabled={!settings.game_library_tool_enabled}
-              onChange={onGameLibraryFilterChange}
-              strDefaultLabel="Library scope"
-            />
-          </div>
+          <ToggleField
+            label="Enable owned games tool"
+            description="Let the assistant search your full Steam library, including games not installed locally."
+            checked={settings.owned_games_tool_enabled}
+            onChange={(checked) => update("owned_games_tool_enabled", checked)}
+          />
         </PanelSectionRow>
         <PanelSectionRow>
           <ToggleField
             label="Enable launch game tool"
             description="Let the assistant launch games by name or by number from a library list."
             checked={settings.game_launch_tool_enabled}
-            disabled={!settings.game_library_tool_enabled}
+            disabled={!settings.installed_games_tool_enabled && !settings.owned_games_tool_enabled}
             onChange={(checked) => update("game_launch_tool_enabled", checked)}
           />
         </PanelSectionRow>
@@ -551,84 +523,73 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
         {settings.voice_input_enabled ? (
           <>
             <PanelSectionRow>
-              <div style={{ width: "100%" }}>
-                <div style={{ marginBottom: "2px" }}>Speech model</div>
-                <div style={{ marginBottom: "10px" }}>
-                  On-device Whisper model for dictation. Download the model once before your first
-                  voice message.
-                </div>
-                <Dropdown
-                  rgOptions={
-                    voiceModelOptions.length
-                      ? voiceModelOptions
-                      : [{ data: "", label: "No models available" }]
-                  }
-                  selectedOption={selectedVoiceModel}
-                  onChange={onSelectVoiceModel}
-                  strDefaultLabel="Select a speech model"
-                  disabled={downloadingModel}
-                />
-                {selectedVoiceModelInfo?.slow_on_steam_deck ? (
+              <DropdownItem
+                label="Speech model"
+                description={
+                  selectedVoiceModelInfo?.slow_on_steam_deck
+                    ? "On-device Whisper model for dictation. Download the model once before your first voice message. Whisper Medium can be slow to transcribe on Steam Deck; Tiny, Base, or Small models are faster if latency matters."
+                    : "On-device Whisper model for dictation. Download the model once before your first voice message."
+                }
+                rgOptions={
+                  voiceModelOptions.length
+                    ? voiceModelOptions
+                    : [{ data: "", label: "No models available" }]
+                }
+                selectedOption={selectedVoiceModel}
+                onChange={onSelectVoiceModel}
+                strDefaultLabel="Select a speech model"
+                disabled={downloadingModel}
+              />
+            </PanelSectionRow>
+            {!selectedVoiceModelInfo?.downloaded || downloadingModel ? (
+              <PanelSectionRow>
+                <ButtonItem
+                  layout="below"
+                  disabled={downloadingModel || !selectedVoiceModel}
+                  onClick={onDownloadVoiceModel}
+                >
+                  {downloadingModel
+                    ? "Downloading..."
+                    : `Download model (${selectedVoiceModelInfo?.size_mb ?? "?"} MB)`}
+                </ButtonItem>
+              </PanelSectionRow>
+            ) : null}
+            {downloadingModel ? (
+              <PanelSectionRow>
+                <div style={{ width: "100%" }}>
+                  <div style={{ fontSize: "0.82em", opacity: 0.75, marginBottom: "6px" }}>
+                    {downloadPhase === "extract"
+                      ? "Extracting… this can take a minute on Steam Deck"
+                      : downloadPercent === null
+                        ? "Downloading…"
+                        : `Downloading… ${Math.round(downloadPercent)}%`}
+                  </div>
                   <div
                     style={{
-                      fontSize: "0.82em",
-                      opacity: 0.75,
-                      marginTop: "8px",
+                      height: "6px",
+                      borderRadius: "3px",
+                      background: "rgba(255, 255, 255, 0.12)",
+                      overflow: "hidden",
                     }}
                   >
-                    Whisper Medium can be slow to transcribe on Steam Deck. Tiny, Base, or Small
-                    models are faster if latency matters.
-                  </div>
-                ) : null}
-                {!selectedVoiceModelInfo?.downloaded || downloadingModel ? (
-                  <div style={{ marginTop: "10px" }}>
-                    <ButtonItem
-                      layout="below"
-                      disabled={downloadingModel || !selectedVoiceModel}
-                      onClick={onDownloadVoiceModel}
-                    >
-                      {downloadingModel
-                        ? "Downloading..."
-                        : `Download model (${selectedVoiceModelInfo?.size_mb ?? "?"} MB)`}
-                    </ButtonItem>
-                  </div>
-                ) : null}
-                {downloadingModel ? (
-                  <div style={{ marginTop: "10px" }}>
-                    <div style={{ fontSize: "0.82em", opacity: 0.75, marginBottom: "6px" }}>
-                      {downloadPhase === "extract"
-                        ? "Extracting… this can take a minute on Steam Deck"
-                        : downloadPercent === null
-                          ? "Downloading…"
-                          : `Downloading… ${Math.round(downloadPercent)}%`}
-                    </div>
                     <div
                       style={{
-                        height: "6px",
-                        borderRadius: "3px",
-                        background: "rgba(255, 255, 255, 0.12)",
-                        overflow: "hidden",
+                        height: "100%",
+                        width:
+                          downloadPhase === "extract" || downloadPercent === null
+                            ? "100%"
+                            : `${downloadPercent}%`,
+                        background:
+                          downloadPhase === "extract"
+                            ? "rgba(26, 159, 255, 0.45)"
+                            : "rgba(26, 159, 255, 0.8)",
+                        transition: "width 0.2s ease, background 0.2s ease",
                       }}
-                    >
-                      <div
-                        style={{
-                          height: "100%",
-                          width:
-                            downloadPhase === "extract" || downloadPercent === null
-                              ? "100%"
-                              : `${downloadPercent}%`,
-                          background:
-                            downloadPhase === "extract"
-                              ? "rgba(26, 159, 255, 0.45)"
-                              : "rgba(26, 159, 255, 0.8)",
-                          transition: "width 0.2s ease, background 0.2s ease",
-                        }}
-                      />
-                    </div>
+                    />
                   </div>
-                ) : null}
-              </div>
-            </PanelSectionRow>
+                </div>
+              </PanelSectionRow>
+            ) : null}
             <PanelSectionRow>
               <ToggleField
                 label="Continue voice after send"

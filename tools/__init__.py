@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .base import BaseTool, ToolParameter, ToolMetadata, ToolRegistry
 from .library_context import LibraryToolContext
-from .library_games import ListLibraryGamesTool
+from .library_games import ListInstalledGamesTool, ListOwnedGamesTool
 from .launch_game import LaunchGameTool
 from .web_fetch import WebFetchTool
 from .web_search import WebSearchTool
@@ -57,7 +57,8 @@ def create_assistant_tool_registry(
     web_tools_enabled: bool = False,
     searxng_base_url: str | None = None,
     verify_ssl: bool | None = None,
-    game_library_tool_enabled: bool = False,
+    installed_games_tool_enabled: bool = False,
+    owned_games_tool_enabled: bool = False,
     game_launch_tool_enabled: bool = False,
     library_snapshot: list[dict] | None = None,
     launch_game: Callable[[int], None] | None = None,
@@ -72,9 +73,13 @@ def create_assistant_tool_registry(
         for tool in web_registry._tools.values():
             registry.register(tool)
 
-    if game_library_tool_enabled:
+    library_tools_enabled = installed_games_tool_enabled or owned_games_tool_enabled
+    if library_tools_enabled:
         library_context = LibraryToolContext(library_snapshot)
-        registry.register(ListLibraryGamesTool(library_context))
+        if installed_games_tool_enabled:
+            registry.register(ListInstalledGamesTool(library_context))
+        if owned_games_tool_enabled:
+            registry.register(ListOwnedGamesTool(library_context))
         if game_launch_tool_enabled:
             registry.register(LaunchGameTool(library_context, launch_game=launch_game))
 
@@ -88,7 +93,8 @@ __all__ = [
     "ToolRegistry",
     "LibraryToolContext",
     "LaunchGameTool",
-    "ListLibraryGamesTool",
+    "ListInstalledGamesTool",
+    "ListOwnedGamesTool",
     "WebFetchTool",
     "WebSearchTool",
     "create_assistant_tool_registry",

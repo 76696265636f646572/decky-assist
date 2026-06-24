@@ -23,8 +23,8 @@ def build_system_prompt(
     spoiler_mode: str,
     game_context: dict[str, Any] | None = None,
     web_tools_enabled: bool = False,
-    game_library_tool_enabled: bool = False,
-    game_library_filter: str = "installed",
+    installed_games_tool_enabled: bool = False,
+    owned_games_tool_enabled: bool = False,
     game_launch_tool_enabled: bool = False,
 ) -> str:
     mode = spoiler_mode if spoiler_mode in SPOILER_MODES else "hint"
@@ -60,22 +60,29 @@ def build_system_prompt(
             "URL or search result needs full page details."
         )
 
-    if game_library_tool_enabled:
-        scope = (
-            "installed games on this device"
-            if game_library_filter == "installed"
-            else "all games in the user's library on this device"
+    library_tool_lines: list[str] = []
+    if installed_games_tool_enabled:
+        library_tool_lines.append(
+            "Call list_installed_games when the user asks about games installed on this device "
+            "or wants help choosing something they can play right now."
         )
+    if owned_games_tool_enabled:
+        library_tool_lines.append(
+            "Call list_owned_games when the user asks about all owned library games, "
+            "including titles not installed locally."
+        )
+    if library_tool_lines:
         lines.append(
-            "The game library tool is enabled. Call list_library_games to search "
-            f"{scope}. Present its results to the user as a numbered list so they can "
-            "say 'launch game 2' or 'launch game [name]'."
+            "The game library tools are enabled. "
+            + " ".join(library_tool_lines)
+            + " Present results as a numbered list so they can say 'launch game 2' or "
+            "'launch game [name]'."
         )
         if game_launch_tool_enabled:
             lines.append(
                 "The launch_game tool is enabled. When the user asks to launch, open, "
                 "or start a game, call launch_game with list_index from the latest "
-                "list_library_games result, or with title or app_id."
+                "list_installed_games or list_owned_games result, or with title or app_id."
             )
 
     return "\n".join(lines)

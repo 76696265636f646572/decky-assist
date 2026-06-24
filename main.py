@@ -102,6 +102,12 @@ class Plugin:
     def _get_settings(self) -> dict:
         stored = self.settings.getSetting("settings", DEFAULT_SETTINGS.copy())
         merged = {**DEFAULT_SETTINGS, **stored}
+        if "game_library_tool_enabled" in stored:
+            legacy = bool(stored["game_library_tool_enabled"])
+            if "installed_games_tool_enabled" not in stored:
+                merged["installed_games_tool_enabled"] = legacy
+            if "owned_games_tool_enabled" not in stored:
+                merged["owned_games_tool_enabled"] = legacy
         cleaned = {key: merged[key] for key in DEFAULT_SETTINGS}
         if str(cleaned.get("voice_model_name", "")).startswith("vosk-"):
             cleaned["voice_model_name"] = ""
@@ -293,18 +299,17 @@ class Plugin:
             context["has_screenshot"] = True
 
         web_tools_enabled = bool(settings.get("web_tools_enabled", False))
-        game_library_tool_enabled = bool(settings.get("game_library_tool_enabled", False))
+        installed_games_tool_enabled = bool(settings.get("installed_games_tool_enabled", False))
+        owned_games_tool_enabled = bool(settings.get("owned_games_tool_enabled", False))
         game_launch_tool_enabled = bool(settings.get("game_launch_tool_enabled", False))
-        game_library_filter = settings.get("game_library_filter", "installed")
-        if game_library_filter not in ("installed", "all"):
-            game_library_filter = "installed"
-        tools_enabled = web_tools_enabled or game_library_tool_enabled
+        library_tools_enabled = installed_games_tool_enabled or owned_games_tool_enabled
+        tools_enabled = web_tools_enabled or library_tools_enabled
         system_prompt = build_system_prompt(
             settings.get("spoiler_mode", "hint"),
             context,
             web_tools_enabled,
-            game_library_tool_enabled,
-            game_library_filter,
+            installed_games_tool_enabled,
+            owned_games_tool_enabled,
             game_launch_tool_enabled,
         )
 
@@ -350,9 +355,10 @@ class Plugin:
                     web_tools_enabled=web_tools_enabled,
                     searxng_base_url=settings.get("searxng_base_url", ""),
                     verify_ssl=bool(settings.get("verify_ssl", True)),
-                    game_library_tool_enabled=game_library_tool_enabled,
+                    installed_games_tool_enabled=installed_games_tool_enabled,
+                    owned_games_tool_enabled=owned_games_tool_enabled,
                     game_launch_tool_enabled=game_launch_tool_enabled,
-                    library_snapshot=library_games if game_library_tool_enabled else None,
+                    library_snapshot=library_games if library_tools_enabled else None,
                     launch_game=launch_game_handler,
                 )
                 answer, reasoning = await asyncio.to_thread(
@@ -398,9 +404,10 @@ class Plugin:
                         web_tools_enabled=web_tools_enabled,
                         searxng_base_url=settings.get("searxng_base_url", ""),
                         verify_ssl=bool(settings.get("verify_ssl", True)),
-                        game_library_tool_enabled=game_library_tool_enabled,
-                        game_launch_tool_enabled=game_launch_tool_enabled,
-                        library_snapshot=library_games if game_library_tool_enabled else None,
+                    installed_games_tool_enabled=installed_games_tool_enabled,
+                    owned_games_tool_enabled=owned_games_tool_enabled,
+                    game_launch_tool_enabled=game_launch_tool_enabled,
+                    library_snapshot=library_games if library_tools_enabled else None,
                         launch_game=launch_game_handler,
                     )
                     answer, reasoning = await asyncio.to_thread(

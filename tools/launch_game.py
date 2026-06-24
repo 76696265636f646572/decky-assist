@@ -48,7 +48,7 @@ class LaunchGameTool(BaseTool):
         description=(
             "Launch a game from the user's library on this Steam Deck. "
             "Use when the user asks to launch, open, or start a game by name or by "
-            "the number from a recent list_library_games result."
+            "the number from a recent list_installed_games or list_owned_games result."
         ),
         category="library",
         icon="play",
@@ -58,8 +58,8 @@ class LaunchGameTool(BaseTool):
             name="list_index",
             type="integer",
             description=(
-                "1-based index from the most recent list_library_games result "
-                "(e.g. 2 for the second game listed)."
+                "1-based index from the most recent list_installed_games or "
+                "list_owned_games result (e.g. 2 for the second game listed)."
             ),
             required=False,
         ),
@@ -130,8 +130,8 @@ class LaunchGameTool(BaseTool):
                 raise GameLaunchError("list_index must be at least 1.")
             if not self._context.last_listed_games:
                 raise GameLaunchError(
-                    "No recent library list is available. Call list_library_games first, "
-                    "or launch by title or app_id."
+                    "No recent library list is available. Call list_installed_games or "
+                    "list_owned_games first, or launch by title or app_id."
                 )
             if index > len(self._context.last_listed_games):
                 raise GameLaunchError(
@@ -147,7 +147,7 @@ class LaunchGameTool(BaseTool):
                 return game
             raise GameLaunchError(
                 f'No unique library match for "{title}". '
-                "Try list_library_games first or provide app_id."
+                "Try list_installed_games or list_owned_games first or provide app_id."
             )
 
         raise GameLaunchError(

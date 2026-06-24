@@ -22,8 +22,8 @@ export interface PluginSettings {
   show_reasoning: boolean;
   web_tools_enabled: boolean;
   searxng_base_url: string;
-  game_library_tool_enabled: boolean;
-  game_library_filter: GameLibraryFilter;
+  installed_games_tool_enabled: boolean;
+  owned_games_tool_enabled: boolean;
   game_launch_tool_enabled: boolean;
   voice_input_enabled: boolean;
   voice_continue_after_send: boolean;
