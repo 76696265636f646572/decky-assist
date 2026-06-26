@@ -265,12 +265,11 @@ class Plugin:
         )
         return {"name": name, "path": path}
 
-    async def capture_screenshot(self, qam_crop_width: int = 0) -> dict:
+    async def capture_screenshot(self) -> dict:
         decky.logger.info("Attempting screenshot capture")
         return await asyncio.to_thread(
             capture_screenshot,
             _runtime_directory(),
-            max(0, int(qam_crop_width or 0)),
         )
 
     async def ask_assistant(
@@ -282,7 +281,6 @@ class Plugin:
         history: list[dict] | None = None,
         request_id: str | None = None,
         library_games: list[dict] | None = None,
-        qam_crop_width: int = 0,
         screenshot_base64: str | None = None,
     ) -> dict:
         settings = self._get_settings()
@@ -304,7 +302,7 @@ class Plugin:
                 image_base64 = screenshot_base64.strip()
                 used_screenshot = True
             else:
-                screenshot = await self.capture_screenshot(qam_crop_width)
+                screenshot = await self.capture_screenshot()
                 if not screenshot.get("success"):
                     raise ProviderError(screenshot.get("error") or "Screenshot capture failed.")
                 image_base64 = screenshot.get("image_base64")

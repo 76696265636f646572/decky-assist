@@ -5,8 +5,9 @@ import { FaComments } from "react-icons/fa";
 import { LAUNCH_STEAM_GAME_EVENT } from "../api";
 import { ChatTab } from "../components/ChatTab";
 import { handleLaunchRequest } from "./launchSteamGame";
+import { DECKY_ASSIST_CHAT_TAB_ID } from "./qamTabId";
 
-export const DECKY_ASSIST_CHAT_TAB_ID = 10_001;
+export { DECKY_ASSIST_CHAT_TAB_ID };
 
 declare global {
   interface Window {

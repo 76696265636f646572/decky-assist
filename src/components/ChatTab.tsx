@@ -29,7 +29,7 @@ import { TurnActivity } from "./TurnActivity";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
 import { resolveGameContext } from "../lib/resolveGameContext";
 import { listLibraryGames } from "../lib/listLibraryGames";
-import { measureQamWidth } from "../lib/measureQamWidth";
+import { takeCleanScreenshot } from "../lib/cleanScreenshot";
 import { appIdFromLaunchTool, handleLaunchRequest } from "../lib/launchSteamGame";
 import { MicLevelMonitor } from "../lib/micLevelMonitor";
 import {
@@ -659,7 +659,9 @@ export function ChatTab() {
     const sendScreenshot = includeScreenshot;
 
     setQuestion("");
-    if (focusComposer) {
+    // Skip re-focusing the composer when capturing a screenshot — re-focusing
+    // re-summons the on-screen keyboard, which would then appear in the shot.
+    if (focusComposer && !sendScreenshot) {
       requestAnimationFrame(() => {
           composerContainerRef.current?.querySelector("input")?.focus();
       });
@@ -701,22 +703,25 @@ export function ChatTab() {
 
       const gameContext = await resolveGameContext();
 
-      const qamCropWidth = sendScreenshot ? measureQamWidth(chatShellRef.current) : 0;
       let screenshotBase64: string | null = null;
 
-      if (sendScreenshot && settings.show_screenshot_in_chat) {
-        const shot = await captureScreenshot(qamCropWidth);
+      if (sendScreenshot) {
+        const shot = await takeCleanScreenshot(() => captureScreenshot(), {
+          blurRoot: chatShellRef.current,
+        });
         if (!shot.success || !shot.image_base64) {
           throw new Error(shot.error || "Screenshot capture failed.");
         }
         screenshotBase64 = shot.image_base64;
-        setMessages((current) =>
-          current.map((message) =>
-            message.id === userMessage.id
-              ? { ...message, screenshotBase64: shot.image_base64 ?? undefined }
-              : message
-          )
-        );
+        if (settings.show_screenshot_in_chat) {
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === userMessage.id
+                ? { ...message, screenshotBase64: shot.image_base64 ?? undefined }
+                : message
+            )
+          );
+        }
       }
 
       const result = await askAssistant(
@@ -727,7 +732,6 @@ export function ChatTab() {
         priorHistory,
         requestId,
         libraryGames,
-        qamCropWidth,
         screenshotBase64
       );
       if (conversationIdRef.current !== conversationIdAtStart) {

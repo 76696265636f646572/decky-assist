@@ -24,9 +24,7 @@ export const fetchProviderModels = callable<[], ModelsResult>("fetch_provider_mo
 export const testProviderConnection = callable<[], { ok: boolean; message: string }>(
   "test_provider_connection"
 );
-export const captureScreenshot = callable<[qamCropWidth?: number], ScreenshotResult>(
-  "capture_screenshot"
-);
+export const captureScreenshot = callable<[], ScreenshotResult>("capture_screenshot");
 export const getRunningGame = callable<[], GameContext>("get_running_game");
 export const startVoiceRecording = callable<[followUp?: boolean], VoiceRecordingResult>(
   "start_voice_recording"
@@ -48,7 +46,6 @@ export const askAssistant = callable<
     history: ChatHistoryMessage[],
     requestId: string | null,
     libraryGames: LibraryGameEntry[],
-    qamCropWidth?: number,
     screenshotBase64?: string | null,
   ],
   AskAssistantResult
