@@ -35,6 +35,9 @@ except ImportError:  # pragma: no cover - local dev without Decky runtime
 
 _plugin_dir = os.path.dirname(__file__)
 sys.path.insert(0, _plugin_dir)
+_backend_dir = os.path.join(_plugin_dir, "backend")
+if os.path.isdir(_backend_dir):
+    sys.path.insert(0, _backend_dir)
 _py_modules = os.path.join(_plugin_dir, "py_modules")
 if os.path.isdir(_py_modules):
     sys.path.insert(0, _py_modules)

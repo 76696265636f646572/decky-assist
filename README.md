@@ -109,9 +109,10 @@ Tap the microphone again to stop manually at any time.
 
 ## Project layout
 
-- `main.py` — Decky Python backend and RPC entry points
-- `lib/` — provider client, prompts, screenshot capture, voice STT/VAD, defaults
-- `src/` — React/TypeScript frontend
+- `main.py` — Decky Python backend and RPC entry points (must stay at the plugin root; Decky loads it from there)
+- `backend/lib/` — provider client, prompts, screenshot capture, voice STT/VAD, defaults
+- `backend/tools/` — model-callable assistant tools (web search/fetch, library, launch)
+- `frontend/` — React/TypeScript frontend (Rollup entry: `frontend/index.tsx`)
 - `tests/` — focused backend unit tests
 
 ## License
