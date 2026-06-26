@@ -1,0 +1,3 @@
+- [Test runner](test-runner.md) — use `.venv/bin/python -m pytest`; no `python` on PATH
+- [SteamUI overlay control](steam-ui-overlay-control.md) — hiding QAM/keyboard for screenshots; executeInTab("SP") hangs; CEF debugger on Deck
+- [Deck CDP screenshot/control](deck-cdp-screenshot.md) — hot-deploy dist/index.js + drive/screenshot live UI over CEF debugger (pure-stdlib cdp.py); realm split BPM vs SharedJSContext
