@@ -1,11 +1,14 @@
 /**
- * Capture a clean, full-screen screenshot by hiding the Quick Access Menu and
- * on-screen keyboard *instantly* (via `opacity: 0`) instead of animating them
- * closed. gamescope composites whatever each window currently renders, so a
- * transparent window is simply excluded from the capture. This avoids the slow
- * close/reopen animations (~550ms) and the visual churn of the QAM sliding away
- * and back — we just dim the overlays for the capture, then restore them, so
- * the user stays on the same tab with the keyboard still up.
+ * Capture a clean, full-screen screenshot by getting the Quick Access Menu and
+ * on-screen keyboard out of the frame without the slow close/reopen animations.
+ *
+ * - The QAM is a side panel that *overlays* the screen without resizing it, so
+ *   it's enough to dim it to transparent for the capture and restore it after
+ *   (gamescope composites whatever each window currently renders). No close /
+ *   reopen, so the user stays on the same tab with no visual churn.
+ * - The keyboard, when a game is running, *shrinks the game view* to make room.
+ *   So it can't merely be hidden — it must actually be dismissed (by blurring
+ *   the focused field) so the game reflows back to fullscreen before we capture.
  */
 
 interface RestorableStyle {
@@ -17,61 +20,30 @@ function hideViaOpacity(element: HTMLElement | null | undefined, store: Restorab
   if (!element) {
     return;
   }
-  store.push({ style: element.style, previousOpacity: element.style.opacity });
-  element.style.opacity = "0";
+  store.push({ style: element.style, previousOpacity: element.style.getPropertyValue("opacity") });
+  element.style.setProperty("opacity", "0", "important");
 }
 
 /**
- * The on-screen keyboard renders in the Big Picture window (a separate document
- * from the QAM popup), reachable via the SteamUI popup manager.
+ * Dismiss the on-screen keyboard. It is bound to the focused text field, so
+ * blurring the focused element — and any inputs in the chat — closes it. `root`
+ * is an element from the QAM popup, used to reach the correct document (the
+ * plugin module's own `document` is a different realm and would miss it).
  */
-function getBigPictureDocument(): Document | null {
-  try {
-    const popups = (window as { g_PopupManager?: { m_mapPopups?: Map<unknown, unknown> } })
-      .g_PopupManager?.m_mapPopups;
-    if (!popups?.forEach) {
-      return null;
-    }
-    let doc: Document | null = null;
-    popups.forEach((popup) => {
-      const win = (popup as { window?: Window })?.window;
-      if (win?.document?.title === "Steam Big Picture Mode") {
-        doc = win.document;
-      }
-    });
-    return doc;
-  } catch {
-    return null;
+function dismissKeyboard(root: HTMLElement | null | undefined): void {
+  const doc = root?.ownerDocument ?? null;
+  if (!doc) {
+    return;
   }
-}
-
-/**
- * Find the on-screen keyboard's container in the Big Picture document. Its class
- * names are minified and change across Steam builds, so detect it structurally:
- * a full-width element in the lower part of the screen with many descendants
- * (the keys). Only called when the keyboard is actually open.
- */
-function findKeyboardContainer(doc: Document): HTMLElement | null {
-  const win = doc.defaultView;
-  if (!win) {
-    return null;
+  const active = doc.activeElement as (HTMLElement & { blur?: () => void }) | null;
+  if (active && typeof active.blur === "function") {
+    active.blur();
   }
-  const width = win.innerWidth;
-  const height = win.innerHeight;
-
-  let best: HTMLElement | null = null;
-  let bestCount = 0;
-  doc.querySelectorAll("div").forEach((element) => {
-    const rect = element.getBoundingClientRect();
-    if (rect.width >= width * 0.85 && rect.top >= height * 0.35 && rect.height >= height * 0.3) {
-      const count = element.querySelectorAll("*").length;
-      if (count > 120 && count < 600 && count > bestCount) {
-        bestCount = count;
-        best = element as HTMLElement;
-      }
+  root?.querySelectorAll?.("input, textarea").forEach((element) => {
+    if (element instanceof HTMLElement) {
+      element.blur();
     }
   });
-  return best;
 }
 
 export async function takeCleanScreenshot<T>(
@@ -81,19 +53,16 @@ export async function takeCleanScreenshot<T>(
   const hidden: RestorableStyle[] = [];
 
   try {
-    // Hide the QAM: its popup is the document the chat UI itself renders into.
+    // Dismiss the keyboard so a running game reflows back to fullscreen.
+    dismissKeyboard(options.qamRoot);
+
+    // Dim the QAM out of the frame (it overlays, so no gap is left behind).
     const qamDocument = options.qamRoot?.ownerDocument ?? null;
     hideViaOpacity(qamDocument?.documentElement, hidden);
 
-    // Hide the on-screen keyboard, but only if it is currently open.
-    const bigPicture = getBigPictureDocument();
-    if (bigPicture?.querySelector('[class~="VirtualKeyboardVisible"]')) {
-      hideViaOpacity(findKeyboardContainer(bigPicture), hidden);
-    }
-
-    // Give the windows a moment to repaint transparent before gamescope grabs
-    // the frame. Much shorter than waiting on close animations.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Wait for the keyboard to close and the game to reflow to fullscreen
+    // before gamescope grabs the frame.
+    await new Promise((resolve) => setTimeout(resolve, 300));
 
     return await screenshotFn();
   } finally {
