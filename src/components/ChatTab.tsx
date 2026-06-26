@@ -911,6 +911,17 @@ export function ChatTab() {
     }
 
     try {
+      const settings = await getSettings();
+      const modelName = settings.voice_model_name.trim();
+      const modelPath = settings.voice_model_path.trim();
+      if (modelName && !modelPath) {
+        toaster.toast({
+          title: "Speech model not downloaded",
+          body: "Download the selected speech model in Settings before using voice input.",
+        });
+        return;
+      }
+
       await startVoiceRecording(followUp);
       if (!micMonitorRef.current) {
         micMonitorRef.current = new MicLevelMonitor();

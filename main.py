@@ -53,7 +53,7 @@ from lib.provider_client import (
 )
 from lib.screenshot import capture_screenshot
 from lib.settings_defaults import DEFAULT_SETTINGS
-from lib.voice_models import download_model, list_models
+from lib.voice_models import download_model, is_downloaded, list_models
 from lib.voice_vad import clamp_follow_up_listen_seconds
 from lib.voice_stt import (
     CaptureSession,
@@ -172,6 +172,12 @@ class Plugin:
         settings = self._get_settings()
         if not settings.get("voice_input_enabled"):
             raise VoiceError("Enable voice input in Settings first.")
+
+        model_name = str(settings.get("voice_model_name") or "").strip()
+        if model_name and not is_downloaded(_models_directory(), model_name):
+            raise VoiceError(
+                "Speech model is not downloaded. Download it in Settings before using voice input."
+            )
 
         if self._voice_session is not None:
             try:
