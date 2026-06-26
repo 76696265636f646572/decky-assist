@@ -1,8 +1,8 @@
-- clear chat inactivity
-  - tile & description same color as all others
+- model dropdown on new line
 
-- Library tool more margin between description and dropdown   
-- speech model: 
-  - description same color as all others
-  - Only show downlod button if not downloaded
+- implement achievements 
 
+- Fullscreen settings: https://github.com/TheLogicMaster/OverLaid
+
+
+- Overlay for voice: https://github.com/TheLogicMaster/OverLaid
