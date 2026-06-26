@@ -58,6 +58,7 @@ const emptySettings: PluginSettings = {
   model: "",
   screenshot_default: false,
   screenshot_on_followup: false,
+  show_screenshot_in_chat: false,
   spoiler_mode: "hint",
   verify_ssl: true,
   litellm_conversation_tracking: false,
@@ -462,6 +463,19 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
             checked={settings.screenshot_on_followup}
             disabled={!screenshotEnabled}
             onChange={(checked) => update("screenshot_on_followup", checked)}
+          />
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <ToggleField
+            label="Show screenshot in chat"
+            description={
+              screenshotEnabled
+                ? "Display the captured screenshot on your message after sending."
+                : "Configure a provider base URL to enable screenshot options."
+            }
+            checked={settings.show_screenshot_in_chat}
+            disabled={!screenshotEnabled}
+            onChange={(checked) => update("show_screenshot_in_chat", checked)}
           />
         </PanelSectionRow>
       </PanelSection>

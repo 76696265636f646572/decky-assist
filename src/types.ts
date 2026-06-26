@@ -14,6 +14,7 @@ export interface PluginSettings {
   model: string;
   screenshot_default: boolean;
   screenshot_on_followup: boolean;
+  show_screenshot_in_chat: boolean;
   spoiler_mode: SpoilerMode;
   verify_ssl: boolean;
   litellm_conversation_tracking: boolean;
@@ -47,6 +48,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   usedScreenshot?: boolean;
+  screenshotBase64?: string;
   reasoning?: string;
   isStreaming?: boolean;
   reasoningExpanded?: boolean;

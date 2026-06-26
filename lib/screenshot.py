@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import os
 import shutil
+import struct
 import subprocess
 import time
 from typing import Any
@@ -122,7 +123,86 @@ def _capture_via_grim(env: dict[str, str], output_path: str) -> bytes | None:
     return None
 
 
-def capture_screenshot(runtime_dir: str | None = None) -> dict[str, Any]:
+def _png_width(image_bytes: bytes) -> int | None:
+    if len(image_bytes) < 24 or image_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    if image_bytes[12:16] != b"IHDR":
+        return None
+    return struct.unpack(">I", image_bytes[16:20])[0]
+
+
+def crop_png_right(
+    image_bytes: bytes,
+    crop_width: int,
+    temp_dir: str | None = None,
+) -> bytes:
+    """Remove ``crop_width`` pixels from the right edge of a PNG image."""
+    if crop_width <= 0:
+        return image_bytes
+
+    width = _png_width(image_bytes)
+    if width is None or crop_width >= width:
+        return image_bytes
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return image_bytes
+
+    directory = temp_dir or os.path.join(
+        os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
+        "decky-assist",
+    )
+    os.makedirs(directory, exist_ok=True)
+    input_path = os.path.join(directory, "decky-assist-crop-in.png")
+    output_path = os.path.join(directory, "decky-assist-crop-out.png")
+
+    try:
+        with open(input_path, "wb") as handle:
+            handle.write(image_bytes)
+    except OSError:
+        return image_bytes
+
+    try:
+        result = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                input_path,
+                "-vf",
+                f"crop=iw-{crop_width}:ih:0:0",
+                output_path,
+            ],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+    except (subprocess.SubprocessError, OSError):
+        return image_bytes
+
+    if result.returncode != 0 or not os.path.isfile(output_path):
+        return image_bytes
+
+    try:
+        with open(output_path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return image_bytes
+    finally:
+        for path in (input_path, output_path):
+            try:
+                if os.path.isfile(path):
+                    os.remove(path)
+            except OSError:
+                pass
+
+
+def capture_screenshot(
+    runtime_dir: str | None = None,
+    qam_crop_width: int = 0,
+) -> dict[str, Any]:
     temp_dir = runtime_dir or os.path.join(
         os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
         "decky-assist",
@@ -144,6 +224,8 @@ def capture_screenshot(runtime_dir: str | None = None) -> dict[str, Any]:
                 os.remove(output_path)
         except OSError:
             pass
+        if qam_crop_width > 0:
+            image_bytes = crop_png_right(image_bytes, qam_crop_width, temp_dir)
         return {
             "success": True,
             "image_base64": base64.b64encode(image_bytes).decode("ascii"),

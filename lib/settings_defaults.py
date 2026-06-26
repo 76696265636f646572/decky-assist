@@ -6,6 +6,7 @@ DEFAULT_SETTINGS = {
     "model": "",
     "screenshot_default": False,
     "screenshot_on_followup": False,
+    "show_screenshot_in_chat": False,
     "spoiler_mode": "hint",
     "verify_ssl": True,
     "litellm_conversation_tracking": False,

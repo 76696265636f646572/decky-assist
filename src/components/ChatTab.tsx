@@ -14,6 +14,7 @@ import { ListeningVisualizer } from "./ListeningVisualizer";
 import {
   ASSISTANT_STREAM_EVENT,
   askAssistant,
+  captureScreenshot,
   getSettings,
   getVoiceRecordingStatus,
   startVoiceRecording,
@@ -28,6 +29,7 @@ import { TurnActivity } from "./TurnActivity";
 import { getGameIconUrl } from "../lib/getGameIconUrl";
 import { resolveGameContext } from "../lib/resolveGameContext";
 import { listLibraryGames } from "../lib/listLibraryGames";
+import { measureQamWidth } from "../lib/measureQamWidth";
 import { appIdFromLaunchTool, handleLaunchRequest } from "../lib/launchSteamGame";
 import { MicLevelMonitor } from "../lib/micLevelMonitor";
 import {
@@ -246,6 +248,14 @@ interface ChatBubbleProps {
   onToggleThought: (messageId: string, thoughtId: string) => void;
 }
 
+const bubbleScreenshot: CSSProperties = {
+  display: "block",
+  marginBottom: "6px",
+  maxWidth: "100%",
+  borderRadius: "6px",
+  border: "1px solid rgba(255, 255, 255, 0.12)",
+};
+
 function ChatBubble({
   message,
   showReasoning,
@@ -270,6 +280,13 @@ function ChatBubble({
           <FaImage size={11} aria-label="Screenshot included" title="Screenshot included" />
         ) : null}
       </div>
+      {message.screenshotBase64 ? (
+        <img
+          src={`data:image/png;base64,${message.screenshotBase64}`}
+          alt="Screenshot sent with this message"
+          style={bubbleScreenshot}
+        />
+      ) : null}
       <div style={bubbleBody(isUser)}>
         {isUser ? (
           <div style={{ whiteSpace: "pre-wrap" }}>{message.content}</div>
@@ -346,6 +363,7 @@ export function ChatTab() {
   const messageViewportRef = useRef<HTMLDivElement>(null);
   const lastScrollKeyRef = useRef("");
   const composerContainerRef = useRef<HTMLDivElement>(null);
+  const chatShellRef = useRef<HTMLDivElement>(null);
   const conversationIdRef = useRef(crypto.randomUUID());
   const lastActivityAtRef = useRef<number | null>(null);
   const busyRef = useRef(false);
@@ -683,6 +701,24 @@ export function ChatTab() {
 
       const gameContext = await resolveGameContext();
 
+      const qamCropWidth = sendScreenshot ? measureQamWidth(chatShellRef.current) : 0;
+      let screenshotBase64: string | null = null;
+
+      if (sendScreenshot && settings.show_screenshot_in_chat) {
+        const shot = await captureScreenshot(qamCropWidth);
+        if (!shot.success || !shot.image_base64) {
+          throw new Error(shot.error || "Screenshot capture failed.");
+        }
+        screenshotBase64 = shot.image_base64;
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === userMessage.id
+              ? { ...message, screenshotBase64: shot.image_base64 ?? undefined }
+              : message
+          )
+        );
+      }
+
       const result = await askAssistant(
         text,
         sendScreenshot,
@@ -690,7 +726,9 @@ export function ChatTab() {
         litellmTrackingEnabled ? conversationIdRef.current : null,
         priorHistory,
         requestId,
-        libraryGames
+        libraryGames,
+        qamCropWidth,
+        screenshotBase64
       );
       if (conversationIdRef.current !== conversationIdAtStart) {
         return;
@@ -698,7 +736,10 @@ export function ChatTab() {
       setMessages((current) =>
         current.map((message) => {
           if (message.id === userMessage.id) {
-            return { ...message, usedScreenshot: result.used_screenshot };
+            return {
+              ...message,
+              usedScreenshot: result.used_screenshot,
+            };
           }
           if (message.id === assistantPlaceholderId) {
             const preservedTurnItems =
@@ -931,7 +972,7 @@ export function ChatTab() {
   };
 
   return (
-    <div style={{ ...chatShell, width: "100%" }}>
+    <div ref={chatShellRef} style={{ ...chatShell, width: "100%" }}>
       <div style={gameStrip}>
         <div style={gameStripContext}>
           {gameIconUrl ? (

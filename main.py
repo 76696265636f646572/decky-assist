@@ -259,9 +259,13 @@ class Plugin:
         )
         return {"name": name, "path": path}
 
-    async def capture_screenshot(self) -> dict:
+    async def capture_screenshot(self, qam_crop_width: int = 0) -> dict:
         decky.logger.info("Attempting screenshot capture")
-        return await asyncio.to_thread(capture_screenshot, _runtime_directory())
+        return await asyncio.to_thread(
+            capture_screenshot,
+            _runtime_directory(),
+            max(0, int(qam_crop_width or 0)),
+        )
 
     async def ask_assistant(
         self,
@@ -272,6 +276,8 @@ class Plugin:
         history: list[dict] | None = None,
         request_id: str | None = None,
         library_games: list[dict] | None = None,
+        qam_crop_width: int = 0,
+        screenshot_base64: str | None = None,
     ) -> dict:
         settings = self._get_settings()
         base_url = settings.get("base_url", "").strip()
@@ -288,11 +294,15 @@ class Plugin:
         used_screenshot = False
 
         if include_screenshot:
-            screenshot = await self.capture_screenshot()
-            if not screenshot.get("success"):
-                raise ProviderError(screenshot.get("error") or "Screenshot capture failed.")
-            image_base64 = screenshot.get("image_base64")
-            used_screenshot = True
+            if screenshot_base64 and screenshot_base64.strip():
+                image_base64 = screenshot_base64.strip()
+                used_screenshot = True
+            else:
+                screenshot = await self.capture_screenshot(qam_crop_width)
+                if not screenshot.get("success"):
+                    raise ProviderError(screenshot.get("error") or "Screenshot capture failed.")
+                image_base64 = screenshot.get("image_base64")
+                used_screenshot = True
 
         context = enrich_game_context(game_context)
         if used_screenshot:
