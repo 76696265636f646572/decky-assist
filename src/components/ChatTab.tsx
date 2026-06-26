@@ -707,7 +707,7 @@ export function ChatTab() {
 
       if (sendScreenshot) {
         const shot = await takeCleanScreenshot(() => captureScreenshot(), {
-          blurRoot: chatShellRef.current,
+          qamRoot: chatShellRef.current,
         });
         if (!shot.success || !shot.image_base64) {
           throw new Error(shot.error || "Screenshot capture failed.");

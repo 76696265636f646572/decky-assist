@@ -1,72 +1,104 @@
-import { Navigation, Router } from "@decky/ui";
-import { DECKY_ASSIST_CHAT_TAB_ID } from "./qamTabId";
-
 /**
- * Dismiss the Steam on-screen keyboard. It is bound to the focused text field
- * and hides when that field is blurred. The QAM (and the chat input) render in
- * a separate popup document, so we must blur within THAT document — the plugin
- * module's own `document` is a different realm and blurring there misses the
- * keyboard. `root` is an element from the QAM popup (the chat shell), used to
- * reach the correct document and the chat's input fields.
+ * Capture a clean, full-screen screenshot by hiding the Quick Access Menu and
+ * on-screen keyboard *instantly* (via `opacity: 0`) instead of animating them
+ * closed. gamescope composites whatever each window currently renders, so a
+ * transparent window is simply excluded from the capture. This avoids the slow
+ * close/reopen animations (~550ms) and the visual churn of the QAM sliding away
+ * and back — we just dim the overlays for the capture, then restore them, so
+ * the user stays on the same tab with the keyboard still up.
  */
-function dismissKeyboard(root: HTMLElement | null): void {
-  const doc = root?.ownerDocument ?? document;
-  const active = doc.activeElement as (HTMLElement & { blur?: () => void }) | null;
-  if (active && typeof active.blur === "function") {
-    active.blur();
+
+interface RestorableStyle {
+  style: CSSStyleDeclaration;
+  previousOpacity: string;
+}
+
+function hideViaOpacity(element: HTMLElement | null | undefined, store: RestorableStyle[]): void {
+  if (!element) {
+    return;
   }
-  root?.querySelectorAll?.("input, textarea").forEach((el) => {
-    if (el instanceof HTMLElement) {
-      el.blur();
-    }
-  });
+  store.push({ style: element.style, previousOpacity: element.style.opacity });
+  element.style.opacity = "0";
 }
 
 /**
- * Hide the Quick Access Menu and on-screen keyboard, run a screenshot capture,
- * then reopen the menu on the Assist tab. Capturing while the QAM and keyboard
- * are closed yields a full-screen image, so no right-edge crop is needed.
- *
- * Uses the official @decky/ui navigation API (`Router.CloseSideMenus` /
- * `Navigation.OpenQuickAccessMenu`) rather than poking the SteamUI store
- * directly — the store shape is not stable across Steam builds, and an earlier
- * `executeInTab("SP", …)` approach hung indefinitely because "SP" is not a
- * resolvable tab. Reopening with the Assist tab id puts the user back where
- * they sent from so the streamed response is visible. Hiding is best-effort:
- * if the API is unavailable the capture still proceeds rather than blocking.
+ * The on-screen keyboard renders in the Big Picture window (a separate document
+ * from the QAM popup), reachable via the SteamUI popup manager.
  */
+function getBigPictureDocument(): Document | null {
+  try {
+    const popups = (window as { g_PopupManager?: { m_mapPopups?: Map<unknown, unknown> } })
+      .g_PopupManager?.m_mapPopups;
+    if (!popups?.forEach) {
+      return null;
+    }
+    let doc: Document | null = null;
+    popups.forEach((popup) => {
+      const win = (popup as { window?: Window })?.window;
+      if (win?.document?.title === "Steam Big Picture Mode") {
+        doc = win.document;
+      }
+    });
+    return doc;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Find the on-screen keyboard's container in the Big Picture document. Its class
+ * names are minified and change across Steam builds, so detect it structurally:
+ * a full-width element in the lower part of the screen with many descendants
+ * (the keys). Only called when the keyboard is actually open.
+ */
+function findKeyboardContainer(doc: Document): HTMLElement | null {
+  const win = doc.defaultView;
+  if (!win) {
+    return null;
+  }
+  const width = win.innerWidth;
+  const height = win.innerHeight;
+
+  let best: HTMLElement | null = null;
+  let bestCount = 0;
+  doc.querySelectorAll("div").forEach((element) => {
+    const rect = element.getBoundingClientRect();
+    if (rect.width >= width * 0.85 && rect.top >= height * 0.35 && rect.height >= height * 0.3) {
+      const count = element.querySelectorAll("*").length;
+      if (count > 120 && count < 600 && count > bestCount) {
+        bestCount = count;
+        best = element as HTMLElement;
+      }
+    }
+  });
+  return best;
+}
+
 export async function takeCleanScreenshot<T>(
   screenshotFn: () => Promise<T>,
-  options: { blurRoot?: HTMLElement | null } = {}
+  options: { qamRoot?: HTMLElement | null } = {}
 ): Promise<T> {
-  const canClose = typeof Router?.CloseSideMenus === "function";
-  const canReopen = typeof Navigation?.OpenQuickAccessMenu === "function";
-
-  const root = options.blurRoot ?? null;
-  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const hidden: RestorableStyle[] = [];
 
   try {
-    dismissKeyboard(root);
+    // Hide the QAM: its popup is the document the chat UI itself renders into.
+    const qamDocument = options.qamRoot?.ownerDocument ?? null;
+    hideViaOpacity(qamDocument?.documentElement, hidden);
 
-    if (canClose) {
-      Router.CloseSideMenus();
+    // Hide the on-screen keyboard, but only if it is currently open.
+    const bigPicture = getBigPictureDocument();
+    if (bigPicture?.querySelector('[class~="VirtualKeyboardVisible"]')) {
+      hideViaOpacity(findKeyboardContainer(bigPicture), hidden);
     }
 
-    // Let the QAM close. Blur again afterwards in case focus (and thus the
-    // keyboard) was restored during the close, then let that animation settle.
-    await wait(300);
-    dismissKeyboard(root);
-    await wait(250);
+    // Give the windows a moment to repaint transparent before gamescope grabs
+    // the frame. Much shorter than waiting on close animations.
+    await new Promise((resolve) => setTimeout(resolve, 100));
 
     return await screenshotFn();
   } finally {
-    if (canClose && canReopen) {
-      try {
-        // The Assist tab is a custom QAM tab id, outside the QuickAccessTab enum.
-        Navigation.OpenQuickAccessMenu(DECKY_ASSIST_CHAT_TAB_ID as never);
-      } catch {
-        Navigation.OpenQuickAccessMenu();
-      }
+    for (const { style, previousOpacity } of hidden) {
+      style.opacity = previousOpacity;
     }
   }
 }

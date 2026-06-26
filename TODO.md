@@ -1,4 +1,6 @@
-- model dropdown on new line
+- settings model DropdownItem  on new line, while keeping label above with the same styling
+
+- Setting to close the onscreen keyboard after sending message
 
 - implement achievements 
 

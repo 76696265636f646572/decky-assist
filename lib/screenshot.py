@@ -89,14 +89,19 @@ def _capture_via_gamescope(env: dict[str, str]) -> bytes | None:
     if result.returncode != 0:
         return None
 
-    for _ in range(20):
+    # Poll frequently so we return as soon as gamescope finishes writing, but
+    # only accept a PNG that ends with its IEND chunk so we never read a
+    # half-written file. 100 * 0.05s keeps the original ~5s timeout.
+    for _ in range(100):
         if os.path.isfile(screenshot_path) and os.path.getsize(screenshot_path) > 0:
             try:
                 with open(screenshot_path, "rb") as image_file:
-                    return image_file.read()
+                    data = image_file.read()
             except OSError:
                 return None
-        time.sleep(0.25)
+            if data.endswith(b"IEND\xaeB`\x82"):
+                return data
+        time.sleep(0.05)
 
     return None
 
