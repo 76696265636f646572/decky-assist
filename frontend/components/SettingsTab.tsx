@@ -370,11 +370,15 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
           </ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
-          <Dropdown
+          <DropdownItem
+            layout="below"
+            label="LLM Model"
+            description="Chat model from your configured provider."
             rgOptions={modelOptions.length ? modelOptions : [{ data: "", label: "Fetch models first" }]}
             selectedOption={settings.model || ""}
             onChange={onModelChange}
             strDefaultLabel="Select model"
+            disabled={busy}
           />
         </PanelSectionRow>
         <PanelSectionRow>
@@ -538,6 +542,7 @@ export function SettingsTab({ onSettingsSaved }: SettingsTabProps = {}) {
           <>
             <PanelSectionRow>
               <DropdownItem
+                layout="below"
                 label="Speech model"
                 description={
                   selectedVoiceModelInfo?.slow_on_steam_deck
